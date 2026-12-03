@@ -93,7 +93,8 @@ A ordem é construção, uso, então polimento. Medição de uso só entra quand
 - Portões sem chave verdes: unidade de orquestração 445, contrato de control surface 324, integração de orquestração 168, nativo sob Electron 54, arch 28. O portão combinado dos dois cards fechou com 1.703 testes e zero falha.
 - F3-01 (adaptador opencode v2) e F3-03 (aprovação pela interface) entregues, revisados e integrados. O catálogo tem 163 operações `schema`.
 - F3-02a entregue e integrado (`afc10edb`): arrastar com confirmação, seta selecionável, desligar com e sem despacho em voo, conversa preservada. Inclui a correção do escopo do grant (`82f2ce38`) e a correção do fixture do Claude (`77ab3e33`).
-- Pendente: F3-02b1 (pedido por conversa, TTL de 30 minutos), F3-04, testes com chave real, custo medido uma vez e o E2E de plugins, que falha no HEAD limpo.
+- F3-02b1 backend entregue (`ced28044`): `orch.link.request` e `orch.link.respond`, TTL de 30 minutos, `expired` no fechamento e `opencove orch connect`. Card em `docs/architecture/ORCHESTRATION_PHASE3_CARDS.md`.
+- Pendente: F3-02b2 (cartão do pedido na janela de aprovações), F3-04, testes com chave real, custo medido uma vez e o E2E de plugins, que falha no HEAD limpo.
 
 **Entregáveis**:
 
