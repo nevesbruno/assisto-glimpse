@@ -57,3 +57,38 @@ Ordem: F3-02b1 (backend do pedido) precede F3-02b2 (cartão na janela). F3-04 (p
 - **TTL sem coluna** depende do relógio do Worker e de `requested_at`, que é sempre gravado pelo servidor. Se a máquina hibernar mais que o TTL, o pedido morre no boot seguinte, o que é o comportamento desejado. A alternativa com coluna `expires_at` custaria migração de schema 17 para ganhar nada.
 - **Dedupe sem índice** deixa a garantia só no `runExclusive`. Dois processos Worker no mesmo banco (segunda instância do app) furariam a serialização em memória. É o mesmo risco que as outras operações de link já correm hoje, e o índice único de ativos também não cobre pedidos. Endurecer isso pede um índice parcial novo, avaliado no F3-02b2 junto com a UI.
 - **Recusar peer agora** evita metade do contrato, mas deixa `kind` no input sem uso real e sem teste de caso positivo. O campo entra já validado para não mudar assinatura no F3-05.
+
+### F3-02b2 Cartão do pedido na janela de aprovações
+
+| Campo | Valor |
+| --- | --- |
+| Objetivo | O usuário vê o pedido de conexão na janela de aprovações e decide com um clique, sem consulta nova e sem polling. |
+| Papel | dev-fullstack |
+| Depende de | F3-02b1 (`ced28044`) |
+
+**Escopo**
+
+- `orch.approval.list` passa a devolver `requests` no topo do resultado, além de `links`. Schema estrito em `src/shared/contracts/dto/orchestrationAttention.ts`: `linkId`, `orchestratorNodeId`, `orchestratorTitle`, `executorNodeId`, `executorTitle`, `provider`, `reason`, `requestedAt` e `expiresAt`.
+- `pendingAttention.ts` monta a lista a partir de `listRequested()` mais as títulos dos nós via `deps.nodes.findNode`. Pedido vencido pelo relógio do contexto é omitido, sem escrita: o fechamento continua no sweep do boot e do `orch.link.list`.
+- Só principal `user` recebe `requests`; principal de agente recebe lista vazia, para não expor pedido de terceiros.
+- Janela: seção nova acima das seções por link, oculta quando vazia, com `data-testid="orchestration-requests"`. Cartão com título "A quer se conectar a X", motivo, botão permitir (`primary`) e recusar (`ghost`), chave de `inFlight` própria `request:<linkId>`, e `data-testid="orchestration-request-accept-<linkId>"` e `...-decline-<linkId>`.
+- A contagem de itens da janela e o auto-fechamento passam a considerar `requests`, para a janela não fechar sozinha com um pedido pendente e sem link ativo.
+- O Control Center passa a mostrar o pedido pendente e a abrir a janela mesmo quando o executor não tem link ativo, senão o cartão fica inalcançável.
+- Aceite e recusa chamam `orch.link.respond`. Erro `orch.link_invalid` com `details.reason = 'expired'` vira aviso e releitura; `orch.not_linked` também relê.
+- Sem timer: o cartão some na próxima leitura (evento `orchestration.links.updated`, reabertura ou resposta). O caminho de erro cobre o clique em pedido vencido.
+- i18n em `en.orchestration.ts` e `zh-CN.orchestration.ts`, sem chave nova só em inglês.
+
+**Aceite verificável**
+
+- Pedido pendente aparece na janela com os dois títulos e o motivo, sem link ativo do executor.
+- Permitir ativa a ligação, o cartão sai e a seta aparece; recusar fecha com `declined` e o cartão sai.
+- Pedido com 30 min ou mais não aparece em nenhuma leitura de atenção.
+- Clique em pedido vencido devolve aviso, relê e o cartão desaparece, sem fechar a janela.
+- Clique duplo em permitir envia uma única resposta e o botão fica `loading` durante o voo.
+- Principal de agente chamando `orch.approval.list` recebe `requests` vazio.
+- Testes: `pendingAttention.spec.ts`, `orchestrationAttentionStore.spec.ts`, `OrchestrationApprovalsWindow.spec.tsx` e o contrato `orch.attention.contract.spec.ts`.
+
+**Verificação**
+
+`pnpm build:cli` e depois `vitest run tests/unit/contexts/orchestration tests/contract/controlSurface/orch.attention.contract.spec.ts src/app/renderer/shell/components/OrchestrationApprovalsWindow.spec.tsx`. `pnpm arch:test` e `pnpm check` antes do commit.
+

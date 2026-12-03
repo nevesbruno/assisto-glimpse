@@ -18,19 +18,43 @@ const hook = {
   origin: '/home/u/hook.sh',
   currentHash: 'hash-1',
 }
+const linkRequest = {
+  linkId: '22222222-2222-4222-8222-222222222222',
+  orchestratorNodeId: 'orch',
+  orchestratorTitle: 'Orchestrator',
+  executorNodeId: 'exec-1',
+  executorTitle: 'Builder',
+  provider: 'codex',
+  reason: 'Review the checkout flow',
+  requestedAt: '2026-11-09T12:00:00.000Z',
+  expiresAt: '2026-11-09T12:30:00.000Z',
+}
 
 const withApproval = (): OrchestrationAttentionResult => ({
+  requests: [],
   linksRevision: 3,
   links: [{ executorNodeId: 'exec-1', approvals: [approval], hooks: [] }],
 })
 const withHook = (): OrchestrationAttentionResult => ({
+  requests: [],
   linksRevision: 3,
   links: [{ executorNodeId: 'exec-1', approvals: [], hooks: [hook] }],
 })
+const withRequest = (): OrchestrationAttentionResult => ({
+  requests: [linkRequest],
+  linksRevision: 3,
+  links: [],
+})
 /** The link stays; only its items are gone. An absent link means the window must close. */
 const empty = (): OrchestrationAttentionResult => ({
+  requests: [],
   linksRevision: 4,
   links: [{ executorNodeId: 'exec-1', approvals: [], hooks: [] }],
+})
+const nothingLeft = (): OrchestrationAttentionResult => ({
+  requests: [],
+  linksRevision: 5,
+  links: [],
 })
 
 function deferred<T>() {
@@ -291,12 +315,185 @@ describe('OrchestrationApprovalsWindow', () => {
     renderWindow(onClose)
     await screen.findByText('rm -rf build')
 
-    read = { linksRevision: 5, links: [] }
+    read = { requests: [], linksRevision: 5, links: [] }
     await act(async () => {
       await orchestrationAttention.refresh()
     })
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('shows a pending request without an active link and keeps the window open', async () => {
+    const onClose = vi.fn()
+    invoke.mockImplementation(async requestInput => {
+      if (requestInput.id === 'orch.approval.list') {
+        return withRequest()
+      }
+      throw new Error(`unexpected ${requestInput.id}`)
+    })
+
+    renderWindow(onClose)
+
+    expect(await screen.findByTestId('orchestration-requests')).toBeInTheDocument()
+    expect(screen.getByText('Orchestrator wants to connect to Builder')).toBeInTheDocument()
+    expect(screen.getByText('Reason: Review the checkout flow')).toBeInTheDocument()
+    expect(screen.queryByTestId('orchestration-approvals-empty')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('accepts a request through orch.link.respond and removes the card on the next read', async () => {
+    invoke.mockImplementation(async requestInput => {
+      if (requestInput.id === 'orch.approval.list') {
+        return invoke.mock.calls.filter(call => call[0].id === 'orch.approval.list').length === 1
+          ? withRequest()
+          : nothingLeft()
+      }
+      if (requestInput.id === 'orch.link.respond') {
+        return { linkId: linkRequest.linkId, state: 'active' }
+      }
+      throw new Error(`unexpected ${requestInput.id}`)
+    })
+
+    render(<OrchestrationApprovalsWindow isOpen executorNodeId={null} onClose={vi.fn()} />)
+    await screen.findByText('Orchestrator wants to connect to Builder')
+
+    fireEvent.click(screen.getByTestId(`orchestration-request-accept-${linkRequest.linkId}`))
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith({
+        kind: 'command',
+        id: 'orch.link.respond',
+        payload: { linkId: linkRequest.linkId, decision: 'accept' },
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByText('Orchestrator wants to connect to Builder')).toBeNull(),
+    )
+  })
+
+  it('declines a request through orch.link.respond and removes the card on the next read', async () => {
+    invoke.mockImplementation(async requestInput => {
+      if (requestInput.id === 'orch.approval.list') {
+        return invoke.mock.calls.filter(call => call[0].id === 'orch.approval.list').length === 1
+          ? withRequest()
+          : nothingLeft()
+      }
+      if (requestInput.id === 'orch.link.respond') {
+        return { linkId: linkRequest.linkId, state: 'closed' }
+      }
+      throw new Error(`unexpected ${requestInput.id}`)
+    })
+
+    render(<OrchestrationApprovalsWindow isOpen executorNodeId={null} onClose={vi.fn()} />)
+    await screen.findByText('Orchestrator wants to connect to Builder')
+
+    fireEvent.click(screen.getByTestId(`orchestration-request-decline-${linkRequest.linkId}`))
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith({
+        kind: 'command',
+        id: 'orch.link.respond',
+        payload: { linkId: linkRequest.linkId, decision: 'decline' },
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByText('Orchestrator wants to connect to Builder')).toBeNull(),
+    )
+  })
+
+  it('sends one request answer when accept is clicked twice while it is in flight', async () => {
+    const response = deferred<unknown>()
+    invoke.mockImplementation(async requestInput => {
+      if (requestInput.id === 'orch.approval.list') {
+        return invoke.mock.calls.filter(call => call[0].id === 'orch.approval.list').length === 1
+          ? withRequest()
+          : nothingLeft()
+      }
+      if (requestInput.id === 'orch.link.respond') {
+        return response.promise
+      }
+      throw new Error(`unexpected ${requestInput.id}`)
+    })
+
+    render(<OrchestrationApprovalsWindow isOpen executorNodeId={null} onClose={vi.fn()} />)
+    await screen.findByText('Orchestrator wants to connect to Builder')
+
+    const button = screen.getByTestId(`orchestration-request-accept-${linkRequest.linkId}`)
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+
+    response.resolve({ linkId: linkRequest.linkId, state: 'active' })
+    await act(async () => {
+      await response.promise
+    })
+    await waitFor(() =>
+      expect(screen.queryByText('Orchestrator wants to connect to Builder')).toBeNull(),
+    )
+
+    expect(invoke.mock.calls.filter(call => call[0].id === 'orch.link.respond')).toHaveLength(1)
+  })
+
+  it('shows a notice for an expired request, re-reads and keeps the window open', async () => {
+    const onClose = vi.fn()
+    invoke.mockImplementation(async requestInput => {
+      if (requestInput.id === 'orch.approval.list') {
+        return invoke.mock.calls.filter(call => call[0].id === 'orch.approval.list').length === 1
+          ? withRequest()
+          : nothingLeft()
+      }
+      if (requestInput.id === 'orch.link.respond') {
+        throw createAppError('orch.link_invalid', { details: { reason: 'expired' } })
+      }
+      throw new Error(`unexpected ${requestInput.id}`)
+    })
+
+    render(<OrchestrationApprovalsWindow isOpen executorNodeId={null} onClose={onClose} />)
+    await screen.findByText('Orchestrator wants to connect to Builder')
+
+    fireEvent.click(screen.getByTestId(`orchestration-request-accept-${linkRequest.linkId}`))
+
+    expect(
+      await screen.findByText(
+        'The request expired before it was answered. The list was refreshed.',
+      ),
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByText('Orchestrator wants to connect to Builder')).toBeNull(),
+    )
+    expect(onClose).not.toHaveBeenCalled()
+    expect(invoke.mock.calls.filter(call => call[0].id === 'orch.approval.list')).toHaveLength(2)
+  })
+
+  it('keeps a targeted window open when the request expired under the click', async () => {
+    const onClose = vi.fn()
+    invoke.mockImplementation(async requestInput => {
+      if (requestInput.id === 'orch.approval.list') {
+        return invoke.mock.calls.filter(call => call[0].id === 'orch.approval.list').length === 1
+          ? withRequest()
+          : nothingLeft()
+      }
+      if (requestInput.id === 'orch.link.respond') {
+        throw createAppError('orch.link_invalid', { details: { reason: 'expired' } })
+      }
+      throw new Error(`unexpected ${requestInput.id}`)
+    })
+
+    renderWindow(onClose)
+    await screen.findByText('Orchestrator wants to connect to Builder')
+
+    fireEvent.click(screen.getByTestId(`orchestration-request-accept-${linkRequest.linkId}`))
+
+    expect(
+      await screen.findByText(
+        'The request expired before it was answered. The list was refreshed.',
+      ),
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByText('Orchestrator wants to connect to Builder')).toBeNull(),
+    )
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByTestId('orchestration-approvals-window')).toBeInTheDocument()
   })
 
   it('closes the window when the worker says the link is gone', async () => {

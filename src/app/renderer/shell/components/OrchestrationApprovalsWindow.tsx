@@ -7,12 +7,14 @@ import { CloseIcon } from '@app/renderer/components/ui/pixelIcons'
 import { useTranslation } from '@app/renderer/i18n'
 import type {
   OrchestrationAttentionLinkDto,
+  OrchestrationAttentionRequestDto,
   OrchestrationPendingApprovalDto,
 } from '@shared/contracts/dto/orchestrationAttention'
 import {
   approvalItemKey,
   hookItemKey,
   orchestrationAttention,
+  requestItemKey,
   type OrchestrationAttentionNotice,
   type OrchestrationApprovalAnswer,
 } from '@contexts/orchestration/presentation/renderer/orchestrationAttentionStore'
@@ -23,6 +25,7 @@ const NOTICE_KEYS: Record<OrchestrationAttentionNotice['kind'], string> = {
   approval_already_answered: 'alreadyAnswered',
   hook_changed: 'hookChanged',
   hook_restart_scheduled: 'restartScheduled',
+  request_expired: 'requestExpired',
 }
 
 function Notice({ notice }: { notice: OrchestrationAttentionNotice }): React.JSX.Element {
@@ -36,6 +39,58 @@ function Notice({ notice }: { notice: OrchestrationAttentionNotice }): React.JSX
     >
       {t(`orchestration.approvals.${NOTICE_KEYS[notice.kind]}`)}
     </p>
+  )
+}
+
+function RequestItem({
+  request,
+  busy,
+}: {
+  request: OrchestrationAttentionRequestDto
+  busy: boolean
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const answer = (decision: 'accept' | 'decline') => {
+    void orchestrationAttention.respondRequest({ linkId: request.linkId, decision })
+  }
+  return (
+    <li
+      className="cove-window__section-card"
+      data-testid={`orchestration-request-${request.linkId}`}
+    >
+      <div className="cove-window__section-card-heading">
+        <strong>
+          {t('orchestration.approvals.requestTitle', {
+            orchestrator: request.orchestratorTitle,
+            executor: request.executorTitle,
+          })}
+        </strong>
+        <span>{request.provider}</span>
+      </div>
+      <p className="cove-window__hint">
+        {t('orchestration.approvals.requestReason', { reason: request.reason })}
+      </p>
+      <div className="cove-window__section-card-actions">
+        <Button
+          variant="primary"
+          size="sm"
+          loading={busy}
+          data-testid={`orchestration-request-accept-${request.linkId}`}
+          onClick={() => answer('accept')}
+        >
+          {t('orchestration.approvals.requestAllow')}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          data-testid={`orchestration-request-decline-${request.linkId}`}
+          onClick={() => answer('decline')}
+        >
+          {t('orchestration.approvals.requestDecline')}
+        </Button>
+      </div>
+    </li>
   )
 }
 
@@ -170,6 +225,7 @@ export function OrchestrationApprovalsWindow({
   const { t } = useTranslation()
   const backRef = useRef<HTMLButtonElement | null>(null)
   const links = useStore(orchestrationAttention.store, state => state.links)
+  const requests = useStore(orchestrationAttention.store, state => state.requests)
   const loaded = useStore(orchestrationAttention.store, state => state.loaded)
   const errorCode = useStore(orchestrationAttention.store, state => state.errorCode)
   const closedCode = useStore(orchestrationAttention.store, state => state.closedCode)
@@ -190,14 +246,19 @@ export function OrchestrationApprovalsWindow({
     if (!isOpen) {
       return
     }
+    // An expired click leaves its notice behind; the window stays open with the empty state
+    // instead of vanishing under the warning.
+    const expired = notice?.kind === 'request_expired'
     const targetGone =
       loaded &&
       executorNodeId !== null &&
-      !links.some(link => link.executorNodeId === executorNodeId)
+      !expired &&
+      !links.some(link => link.executorNodeId === executorNodeId) &&
+      !requests.some(request => request.executorNodeId === executorNodeId)
     if (closedCode !== null || errorCode !== null || targetGone) {
       onClose()
     }
-  }, [closedCode, errorCode, executorNodeId, isOpen, links, loaded, onClose])
+  }, [closedCode, errorCode, executorNodeId, isOpen, links, loaded, notice, onClose, requests])
 
   if (!isOpen) {
     return null
@@ -206,6 +267,10 @@ export function OrchestrationApprovalsWindow({
   const healthById = new Map(mirrors.map(link => [link.executorNodeId, link.health] as const))
   const visible =
     executorNodeId === null ? links : links.filter(link => link.executorNodeId === executorNodeId)
+  const visibleRequests =
+    executorNodeId === null
+      ? requests
+      : requests.filter(request => request.executorNodeId === executorNodeId)
   const busyOf = (key: string) => inFlight.includes(key)
   // An approval usually arrives during a turn, so a busy executor must still answer. Only the
   // states without a live service block the buttons.
@@ -213,10 +278,9 @@ export function OrchestrationApprovalsWindow({
     const health = healthById.get(nodeId)
     return health === 'starting' || health === 'unavailable'
   }
-  const total = visible.reduce(
-    (count, link) => count + link.approvals.length + link.hooks.length,
-    0,
-  )
+  const total =
+    visibleRequests.length +
+    visible.reduce((count, link) => count + link.approvals.length + link.hooks.length, 0)
 
   return (
     <Dialog
@@ -246,6 +310,25 @@ export function OrchestrationApprovalsWindow({
         <p className="cove-window__error" data-testid="orchestration-approvals-error">
           {t('orchestration.approvals.actionFailed')}
         </p>
+      ) : null}
+
+      {visibleRequests.length > 0 ? (
+        <section
+          className="cove-window__fields"
+          aria-label={t('orchestration.approvals.requestSectionLabel')}
+          data-testid="orchestration-requests"
+        >
+          <h4>{t('orchestration.approvals.requestSectionLabel')}</h4>
+          <ul className="cove-window__fields">
+            {visibleRequests.map(request => (
+              <RequestItem
+                key={request.linkId}
+                request={request}
+                busy={busyOf(requestItemKey(request.linkId))}
+              />
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       {total === 0 ? (

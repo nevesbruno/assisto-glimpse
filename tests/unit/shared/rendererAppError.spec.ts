@@ -52,6 +52,20 @@ describe('public renderer errors', () => {
       code: 'common.invalid_input',
     })
   })
+  it('keeps the expired request reason and nothing else from an invalid link', () => {
+    expect(
+      toRendererAppErrorDescriptor({
+        code: 'orch.link_invalid',
+        details: { reason: 'expired', state: 'active', secret: 'SECRET' },
+      }),
+    ).toEqual({ code: 'orch.link_invalid', details: { reason: 'expired' } })
+    expect(
+      toRendererAppErrorDescriptor({
+        code: 'orch.link_invalid',
+        details: { reason: 'not-a-reason' },
+      }),
+    ).toEqual({ code: 'orch.link_invalid' })
+  })
   it('recognizes only the exact legacy revision diagnostic', () => {
     expect(
       toRendererAppErrorDescriptor({

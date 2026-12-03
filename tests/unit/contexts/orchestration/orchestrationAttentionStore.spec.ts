@@ -19,12 +19,29 @@ const hook = {
   origin: '/home/u/hook.sh',
   currentHash: 'hash-1',
 }
+const request = {
+  linkId: '11111111-1111-4111-8111-111111111111',
+  orchestratorNodeId: 'orq',
+  orchestratorTitle: 'Orchestrator',
+  executorNodeId: 'exec-2',
+  executorTitle: 'Builder',
+  provider: 'codex',
+  reason: 'Review the checkout flow',
+  requestedAt: '2026-11-09T12:00:00.000Z',
+  expiresAt: '2026-11-09T12:30:00.000Z',
+}
 
 const withItems = (): OrchestrationAttentionResult => ({
+  requests: [],
   linksRevision: 3,
   links: [{ executorNodeId: 'exec-1', approvals: [approval], hooks: [hook] }],
 })
-const empty = (): OrchestrationAttentionResult => ({ linksRevision: 4, links: [] })
+const withRequest = (): OrchestrationAttentionResult => ({
+  requests: [request],
+  linksRevision: 3,
+  links: [],
+})
+const empty = (): OrchestrationAttentionResult => ({ requests: [], linksRevision: 4, links: [] })
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -40,6 +57,7 @@ function clientWith(list: OrchestrationAttentionClient['list']): OrchestrationAt
   return {
     list,
     respondApproval: vi.fn(async () => ({ ok: true })),
+    respondRequest: vi.fn(async () => ({ linkId: request.linkId, state: 'active' as const })),
     approveHooks: vi.fn(async () => ({ approved: 1, restart: 'done' as const })),
   }
 }
@@ -217,6 +235,93 @@ describe('orchestrationAttentionStore', () => {
     expect(handle.store.getState().notice).toEqual({ kind: 'hook_changed' })
   })
 
+  it('loads requests beside the link items', async () => {
+    const handle = createOrchestrationAttentionStore(clientWith(vi.fn(async () => withRequest())))
+
+    await handle.refresh()
+
+    expect(handle.store.getState().requests).toEqual([request])
+    expect(handle.store.getState().links).toEqual([])
+  })
+
+  it('sends one request response while the answer is in flight and re-reads after it', async () => {
+    const respond = deferred<unknown>()
+    const list = vi
+      .fn<OrchestrationAttentionClient['list']>()
+      .mockResolvedValueOnce(withRequest())
+      .mockResolvedValueOnce(empty())
+    const client = clientWith(list)
+    client.respondRequest = vi.fn(() => respond.promise)
+    const handle = createOrchestrationAttentionStore(client)
+    await handle.refresh()
+
+    const first = handle.respondRequest({ linkId: request.linkId, decision: 'accept' })
+    const second = handle.respondRequest({ linkId: request.linkId, decision: 'accept' })
+    expect(handle.store.getState().inFlight).toEqual([`request:${request.linkId}`])
+    expect(handle.store.getState().requests).toHaveLength(1)
+
+    respond.resolve({ ok: true })
+    await Promise.all([first, second])
+
+    expect(client.respondRequest).toHaveBeenCalledTimes(1)
+    expect(client.respondRequest).toHaveBeenCalledWith({
+      linkId: request.linkId,
+      decision: 'accept',
+    })
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(handle.store.getState().requests).toEqual([])
+    expect(handle.store.getState().inFlight).toEqual([])
+  })
+
+  it('turns an expired request into a notice, re-reads and keeps the window open', async () => {
+    const list = vi
+      .fn<OrchestrationAttentionClient['list']>()
+      .mockResolvedValueOnce(withRequest())
+      .mockResolvedValueOnce(empty())
+    const client = clientWith(list)
+    client.respondRequest = vi.fn(async () =>
+      Promise.reject(createAppError('orch.link_invalid', { details: { reason: 'expired' } })),
+    )
+    const handle = createOrchestrationAttentionStore(client)
+    await handle.refresh()
+
+    await handle.respondRequest({ linkId: request.linkId, decision: 'accept' })
+
+    expect(handle.store.getState().requests).toEqual([])
+    expect(handle.store.getState().notice).toEqual({ kind: 'request_expired' })
+    expect(handle.store.getState().closedCode).toBeNull()
+    expect(handle.store.getState().actionErrorCode).toBeNull()
+  })
+
+  it('re-reads a request response that hits a gone link without closing the window', async () => {
+    const list = vi
+      .fn<OrchestrationAttentionClient['list']>()
+      .mockResolvedValueOnce(withRequest())
+      .mockResolvedValueOnce(empty())
+    const client = clientWith(list)
+    client.respondRequest = vi.fn(async () => Promise.reject(createAppError('orch.not_linked')))
+    const handle = createOrchestrationAttentionStore(client)
+    await handle.refresh()
+
+    await handle.respondRequest({ linkId: request.linkId, decision: 'decline' })
+
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(handle.store.getState().requests).toEqual([])
+    expect(handle.store.getState().closedCode).toBeNull()
+  })
+
+  it('keeps the request and records the action error on any other response failure', async () => {
+    const client = clientWith(vi.fn(async () => withRequest()))
+    client.respondRequest = vi.fn(async () => Promise.reject(createAppError('common.unavailable')))
+    const failing = createOrchestrationAttentionStore(client)
+    await failing.refresh()
+
+    await failing.respondRequest({ linkId: request.linkId, decision: 'accept' })
+
+    expect(failing.store.getState().requests).toHaveLength(1)
+    expect(failing.store.getState().actionErrorCode).toBe('common.unavailable')
+  })
+
   it('ignores unrelated sync events and resets every field', async () => {
     const list = vi.fn(async () => withItems())
     const handle = createOrchestrationAttentionStore(clientWith(list))
@@ -229,6 +334,7 @@ describe('orchestrationAttentionStore', () => {
     handle.reset()
     expect(handle.store.getState()).toMatchObject({
       linksRevision: 0,
+      requests: [],
       links: [],
       errorCode: null,
       closedCode: null,

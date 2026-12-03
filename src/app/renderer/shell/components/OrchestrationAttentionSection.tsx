@@ -39,6 +39,7 @@ export function OrchestrationAttentionSection({
   const { t } = useTranslation()
   const titleId = useId()
   const links = useStore(orchestrationAttention.store, state => state.links)
+  const requests = useStore(orchestrationAttention.store, state => state.requests)
   const errorCode = useStore(orchestrationAttention.store, state => state.errorCode)
   const closedCode = useStore(orchestrationAttention.store, state => state.closedCode)
   const titles = useExecutorTitles()
@@ -75,7 +76,7 @@ export function OrchestrationAttentionSection({
   }
 
   const pending = links.filter(link => link.approvals.length + link.hooks.length > 0)
-  if (pending.length === 0) {
+  if (pending.length === 0 && requests.length === 0) {
     return null
   }
 
@@ -89,6 +90,27 @@ export function OrchestrationAttentionSection({
         {t('orchestration.approvals.sectionLabel')}
       </h3>
       <div>
+        {requests.map(request => (
+          <Button
+            key={`request-${request.linkId}`}
+            variant="ghost"
+            size="sm"
+            className="control-center__link"
+            data-testid={`control-center-approvals-open-request-${request.linkId}`}
+            onClick={() => onOpen(request.executorNodeId)}
+          >
+            <span className="control-center__link-cursor" aria-hidden="true">
+              <PlayIcon size={12} />
+            </span>
+            <span className="control-center__link-label">{request.executorTitle}</span>
+            <span
+              className="control-center__link-trailing"
+              data-testid={`control-center-approvals-request-count-${request.linkId}`}
+            >
+              {t('orchestration.approvals.requestPendingCount', { count: 1 })}
+            </span>
+          </Button>
+        ))}
         {pending.map(link => {
           const count = attentionItemCount([link])
           return (

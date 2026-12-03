@@ -2,6 +2,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import {
   orchestrationAttentionResultSchema,
   type OrchestrationAttentionLinkDto,
+  type OrchestrationAttentionRequestDto,
   type OrchestrationAttentionResult,
 } from '@shared/contracts/dto/orchestrationAttention'
 import type { OrchestrationHooksApproveResult } from '@shared/contracts/dto/orchestration'
@@ -14,6 +15,7 @@ export type OrchestrationAttentionNotice =
   | { readonly kind: 'approval_already_answered' }
   | { readonly kind: 'hook_changed' }
   | { readonly kind: 'hook_restart_scheduled' }
+  | { readonly kind: 'request_expired' }
 
 export interface OrchestrationAttentionClient {
   /** The Worker read; the only source of the list the window shows. */
@@ -23,6 +25,7 @@ export interface OrchestrationAttentionClient {
     requestId: string
     decision: OrchestrationApprovalAnswer
   }) => Promise<unknown>
+  respondRequest: (input: { linkId: string; decision: 'accept' | 'decline' }) => Promise<unknown>
   approveHooks: (input: {
     executorNodeId: string
     keys: string[]
@@ -31,6 +34,8 @@ export interface OrchestrationAttentionClient {
 
 export interface OrchestrationAttentionState {
   linksRevision: number
+  /** Conversation requests waiting for the user's click, independent of active links. */
+  requests: OrchestrationAttentionRequestDto[]
   links: OrchestrationAttentionLinkDto[]
   /** At least one good read happened; an empty list then means "nothing pending", not "not read". */
   loaded: boolean
@@ -54,6 +59,7 @@ export interface OrchestrationAttentionStore {
     requestId: string
     decision: OrchestrationApprovalAnswer
   }) => Promise<void>
+  respondRequest: (input: { linkId: string; decision: 'accept' | 'decline' }) => Promise<void>
   approveHook: (input: { executorNodeId: string; key: string }) => Promise<void>
   dismissNotice: () => void
   reset: () => void
@@ -69,6 +75,10 @@ export function hookItemKey(executorNodeId: string, key: string): string {
   return `hook:${executorNodeId}:${key}`
 }
 
+export function requestItemKey(linkId: string): string {
+  return `request:${linkId}`
+}
+
 export function attentionItemCount(links: readonly OrchestrationAttentionLinkDto[]): number {
   return links.reduce((total, link) => total + link.approvals.length + link.hooks.length, 0)
 }
@@ -81,6 +91,21 @@ function codeOf(error: unknown): string | null {
   return typeof code === 'string' ? code : null
 }
 
+function detailsOf(error: unknown): Record<string, unknown> | null {
+  if (!error || typeof error !== 'object') {
+    return null
+  }
+  const details = (error as { details?: unknown }).details
+  return details !== null && typeof details === 'object'
+    ? (details as Record<string, unknown>)
+    : null
+}
+
+/** The request expired between the read and the click; the row is already closed or about to be. */
+function isExpiredRequest(error: unknown): boolean {
+  return codeOf(error) === 'orch.link_invalid' && detailsOf(error)?.reason === 'expired'
+}
+
 /**
  * The window reads `orch.approval.list` after every attention event and keeps what the Worker
  * said. Nothing is removed locally: an item disappears when a read after the action no longer
@@ -91,6 +116,7 @@ export function createOrchestrationAttentionStore(
 ): OrchestrationAttentionStore {
   const store = createStore<OrchestrationAttentionState>(() => ({
     linksRevision: 0,
+    requests: [],
     links: EMPTY_LINKS,
     loaded: false,
     errorCode: null,
@@ -133,6 +159,7 @@ export function createOrchestrationAttentionStore(
     appliedSeq = seq
     store.setState({
       linksRevision: parsed.data.linksRevision,
+      requests: parsed.data.requests,
       links: parsed.data.links,
       loaded: true,
       errorCode: null,
@@ -224,6 +251,33 @@ export function createOrchestrationAttentionStore(
     })
   }
 
+  async function respondRequest(
+    input: Parameters<OrchestrationAttentionStore['respondRequest']>[0],
+  ): Promise<void> {
+    await runItem(requestItemKey(input.linkId), async () => {
+      try {
+        await client.respondRequest(input)
+        await refresh()
+      } catch (error) {
+        const code = codeOf(error)
+        if (isExpiredRequest(error)) {
+          store.setState({ notice: { kind: 'request_expired' } })
+          await refresh()
+          return
+        }
+        // The request moved under the click: the read decides whether a card remains.
+        if (code === 'orch.not_linked' || code === 'orch.link_invalid') {
+          await refresh()
+          return
+        }
+        if (code !== null && endSurface(code)) {
+          return
+        }
+        store.setState({ actionErrorCode: code ?? 'common.unexpected' })
+      }
+    })
+  }
+
   async function approveHook(
     input: Parameters<OrchestrationAttentionStore['approveHook']>[0],
   ): Promise<void> {
@@ -261,6 +315,7 @@ export function createOrchestrationAttentionStore(
     refresh,
     handleSyncEvent,
     respondApproval,
+    respondRequest,
     approveHook,
     dismissNotice: () => store.setState({ notice: null }),
     reset: () => {
@@ -269,6 +324,7 @@ export function createOrchestrationAttentionStore(
       rerun = false
       store.setState({
         linksRevision: 0,
+        requests: [],
         links: EMPTY_LINKS,
         loaded: false,
         errorCode: null,
@@ -303,6 +359,12 @@ function createWindowAttentionClient(): OrchestrationAttentionClient {
       await invokeControlSurface({
         kind: 'command',
         id: 'orch.approval.respond',
+        payload: input,
+      }),
+    respondRequest: async input =>
+      await invokeControlSurface({
+        kind: 'command',
+        id: 'orch.link.respond',
         payload: input,
       }),
     approveHooks: async input =>

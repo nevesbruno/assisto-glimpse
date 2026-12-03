@@ -1,9 +1,28 @@
 import { describe, expect, it } from 'vitest'
 import { orchestrationAttentionResultSchema } from '../../../../../src/shared/contracts/dto/orchestrationAttention'
-import { orchestratorPrincipal, spawnedHarness, USER } from './fakes'
+import { ORCHESTRATION_LINK_REQUEST_TTL_MS } from '../../../../../src/contexts/orchestration/domain/agentLink'
+import { bootedHarness, ORCHESTRATOR, orchestratorPrincipal, spawnedHarness, USER } from './fakes'
 
 const H1 = { key: 'k1', event: 'PreToolUse', origin: '/home/u/hook.sh', currentHash: 'hash-1' }
 const H2 = { key: 'k2', event: 'Stop', origin: '/home/u/stop.sh', currentHash: 'hash-2' }
+
+const REQUEST_AT = '2026-11-09T12:00:00.000Z'
+
+async function withPendingRequest(reason = 'Review the checkout flow') {
+  const harness = await bootedHarness()
+  harness.nodes.set('exec-request', {
+    nodeId: 'exec-request',
+    provider: 'codex',
+    title: 'Builder',
+  })
+  const requested = await harness.service.requestLink(orchestratorPrincipal(), {
+    requestId: '33333333-3333-4333-8333-333333333333',
+    to: 'exec-request',
+    reason,
+  })
+  await harness.service.whenIdle()
+  return { harness, requestLinkId: requested.linkId }
+}
 
 async function withPendingApproval(summary = 'rm -rf build') {
   const spawned = await spawnedHarness()
@@ -26,6 +45,7 @@ describe('pending attention', () => {
     const result = await spawned.harness.service.pendingAttention(USER, {})
 
     expect(result).toEqual({
+      requests: [],
       linksRevision: spawned.harness.links.revision,
       links: [
         {
@@ -149,6 +169,93 @@ describe('pending attention', () => {
     await expect(
       spawned.harness.service.pendingAttention(USER, { executorNodeId: 'ghost' }),
     ).rejects.toMatchObject({ code: 'orch.not_linked' })
+  })
+
+  it('lists a pending conversation request with both titles, the reason and the window', async () => {
+    const { harness, requestLinkId } = await withPendingRequest()
+
+    const result = await harness.service.pendingAttention(USER, {})
+
+    expect(result.requests).toEqual([
+      {
+        linkId: requestLinkId,
+        orchestratorNodeId: ORCHESTRATOR,
+        orchestratorTitle: 'orq',
+        executorNodeId: 'exec-request',
+        executorTitle: 'Builder',
+        provider: 'codex',
+        reason: 'Review the checkout flow',
+        requestedAt: REQUEST_AT,
+        expiresAt: new Date(
+          Date.parse(REQUEST_AT) + ORCHESTRATION_LINK_REQUEST_TTL_MS,
+        ).toISOString(),
+      },
+    ])
+    expect(result.links).toEqual([])
+    expect(orchestrationAttentionResultSchema.safeParse(result).success).toBe(true)
+  })
+
+  it('keeps the request visible to a targeted user read without an active link', async () => {
+    const { harness } = await withPendingRequest()
+
+    const result = await harness.service.pendingAttention(USER, {
+      executorNodeId: 'exec-request',
+    })
+
+    expect(result.requests.map(request => request.executorNodeId)).toEqual(['exec-request'])
+    expect(result.links).toEqual([])
+  })
+
+  it('omits an expired request from the read without writing the row', async () => {
+    const { harness, requestLinkId } = await withPendingRequest()
+    harness.clock.current = new Date(Date.parse(REQUEST_AT) + ORCHESTRATION_LINK_REQUEST_TTL_MS)
+
+    const result = await harness.service.pendingAttention(USER, {})
+
+    expect(result.requests).toEqual([])
+    expect(result.links).toEqual([])
+    expect(harness.links.rows.get(requestLinkId)?.state).toBe('requested')
+  })
+
+  it('gives an agent principal an empty request list even with a pending request', async () => {
+    const spawned = await spawnedHarness()
+    spawned.harness.nodes.set('exec-request', {
+      nodeId: 'exec-request',
+      provider: 'codex',
+      title: 'Builder',
+    })
+    await spawned.harness.service.requestLink(orchestratorPrincipal(), {
+      requestId: '44444444-4444-4444-8444-444444444444',
+      to: 'exec-request',
+      reason: 'Review the checkout flow',
+    })
+    await spawned.harness.service.whenIdle()
+
+    const result = await spawned.harness.service.pendingAttention(orchestratorPrincipal(), {
+      executorNodeId: spawned.executorNodeId,
+    })
+
+    expect(result.requests).toEqual([])
+    expect(result.links.map(link => link.executorNodeId)).toEqual([spawned.executorNodeId])
+  })
+
+  it('falls back to the node id when a title is empty', async () => {
+    const harness = await bootedHarness()
+    harness.nodes.set('exec-request', {
+      nodeId: 'exec-request',
+      provider: 'codex',
+      title: '',
+    })
+    await harness.service.requestLink(orchestratorPrincipal(), {
+      requestId: '55555555-5555-4555-8555-555555555555',
+      to: 'exec-request',
+      reason: 'Review the checkout flow',
+    })
+    await harness.service.whenIdle()
+
+    const [request] = (await harness.service.pendingAttention(USER, {})).requests
+    expect(request.orchestratorTitle).toBe(ORCHESTRATOR)
+    expect(request.executorTitle).toBe('exec-request')
   })
 
   it('empties the approvals after the request is answered', async () => {

@@ -4,6 +4,7 @@ import { orchOperations } from '../../../src/shared/contracts/controlSurface/ope
 import {
   APP_ERROR_CODES,
   ORCHESTRATION_ERROR_CODES,
+  orchestrationAttentionRequestSchema,
   orchestrationAttentionResultSchema,
   orchestrationPendingApprovalSchema,
   orchestrationPendingHookSchema,
@@ -23,6 +24,17 @@ const hook = {
   event: 'PreToolUse',
   origin: '/home/u/hook.sh',
   currentHash: 'hash-1',
+}
+const request = {
+  linkId: '11111111-1111-4111-8111-111111111111',
+  orchestratorNodeId: 'orq',
+  orchestratorTitle: 'Orchestrator',
+  executorNodeId: 'exec-1',
+  executorTitle: 'Builder',
+  provider: 'codex',
+  reason: 'Review the checkout flow',
+  requestedAt: '2026-11-09T12:00:00.000Z',
+  expiresAt: '2026-11-09T12:30:00.000Z',
 }
 
 describe('orch.approval.list contract', () => {
@@ -83,12 +95,18 @@ describe('orch.approval.list contract', () => {
     expect(orchestrationPendingHookSchema.safeParse({ ...hook, hash: 'x' }).success).toBe(false)
   })
 
-  it('fixes the result shape as a strict object with strict links', () => {
+  it('fixes the result shape as a strict object with requests first and strict links', () => {
     const result = {
+      requests: [request],
       linksRevision: 3,
       links: [{ executorNodeId: 'exec-1', approvals: [approval], hooks: [hook] }],
     }
     expect(orchestrationAttentionResultSchema.safeParse(result).success).toBe(true)
+    expect(Object.keys(orchestrationAttentionResultSchema.parse(result))).toEqual([
+      'requests',
+      'linksRevision',
+      'links',
+    ])
     expect(
       orchestrationAttentionResultSchema.safeParse({
         ...result,
@@ -99,6 +117,44 @@ describe('orch.approval.list contract', () => {
       orchestrationAttentionResultSchema.safeParse({ ...result, linksRevision: -1 }).success,
     ).toBe(false)
     expect(orchestrationAttentionResultSchema.safeParse({ ...result, extra: true }).success).toBe(
+      false,
+    )
+  })
+
+  it('requires requests even when there is no pending request', () => {
+    const result = {
+      linksRevision: 3,
+      links: [{ executorNodeId: 'exec-1', approvals: [approval], hooks: [hook] }],
+    }
+    expect(orchestrationAttentionResultSchema.safeParse(result).success).toBe(false)
+    expect(orchestrationAttentionResultSchema.safeParse({ ...result, requests: [] }).success).toBe(
+      true,
+    )
+  })
+
+  it('fixes the request card identity, both titles, the reason and the window', () => {
+    expect(orchestrationAttentionRequestSchema.safeParse(request).success).toBe(true)
+    for (const field of [
+      'orchestratorNodeId',
+      'orchestratorTitle',
+      'executorNodeId',
+      'executorTitle',
+      'provider',
+      'reason',
+      'requestedAt',
+      'expiresAt',
+    ]) {
+      expect(
+        orchestrationAttentionRequestSchema.safeParse({ ...request, [field]: '' }).success,
+      ).toBe(false)
+    }
+    expect(
+      orchestrationAttentionRequestSchema.safeParse({
+        ...request,
+        linkId: 'not-a-uuid',
+      }).success,
+    ).toBe(false)
+    expect(orchestrationAttentionRequestSchema.safeParse({ ...request, extra: true }).success).toBe(
       false,
     )
   })

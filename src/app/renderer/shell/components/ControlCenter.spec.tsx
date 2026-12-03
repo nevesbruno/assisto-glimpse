@@ -290,6 +290,7 @@ describe('Control Center surfaces', () => {
     const invoke = vi.fn(async (request: { id: string }) => {
       if (request.id === 'orch.approval.list') {
         return {
+          requests: [],
           linksRevision: 1,
           links: [
             {
@@ -324,6 +325,42 @@ describe('Control Center surfaces', () => {
     fireEvent.click(screen.getByTestId('orchestration-approvals-back'))
     act(() => vi.runOnlyPendingTimers())
     expect(screen.queryByTestId('orchestration-approvals-window')).toBeNull()
+  })
+
+  it('opens the approvals window for a request with no active link', async () => {
+    const request = {
+      linkId: '22222222-2222-4222-8222-222222222222',
+      orchestratorNodeId: 'orch',
+      orchestratorTitle: 'Orchestrator',
+      executorNodeId: 'exec-1',
+      executorTitle: 'Builder',
+      provider: 'codex',
+      reason: 'Review the checkout flow',
+      requestedAt: '2026-11-09T12:00:00.000Z',
+      expiresAt: '2026-11-09T12:30:00.000Z',
+    }
+    const invoke = vi.fn(async (requestInput: { id: string }) => {
+      if (requestInput.id === 'orch.approval.list') {
+        return { requests: [request], linksRevision: 1, links: [] }
+      }
+      throw new Error(`unexpected ${requestInput.id}`)
+    })
+    vi.stubGlobal('opencoveApi', { controlSurface: { invoke } })
+
+    render(<Harness />)
+    openControls()
+    await act(async () => {})
+
+    expect(
+      screen.getByTestId(`control-center-approvals-open-request-${request.linkId}`),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`control-center-approvals-open-request-${request.linkId}`))
+    await act(async () => {})
+    act(() => vi.runOnlyPendingTimers())
+
+    const window = screen.getByRole('dialog', { name: 'Pending approvals' })
+    expect(window).toHaveTextContent('Orchestrator wants to connect to Builder')
+    expect(screen.queryByTestId('control-center')).toBeNull()
   })
 
   it('releases the mobile input lock and preserves settings when resizing to desktop', () => {

@@ -27,6 +27,7 @@ const reasons: Record<string, readonly string[]> = {
     'incompatible',
   ],
   'persistence.invalid_state': ['revisionConflict'],
+  'orch.link_invalid': ['expired'],
   'common.unavailable': [
     'spawn_accounting_unavailable',
     'native_wsl_worker_required',

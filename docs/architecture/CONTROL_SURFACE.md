@@ -157,28 +157,48 @@ Orchestration (`orch.*`, handlers in `handlers/orchestrationHandlers.ts`; the at
 in `handlers/orchestrationAttentionHandlers.ts`):
 
 - `orch.spawn`, `orch.dispatch`, `orch.status`, `orch.cancel`, `orch.interrupt`, `orch.close`
-- `orch.link.create`, `orch.link.close`, `orch.link.list`, `orch.link.extend`
+- `orch.link.create`, `orch.link.request`, `orch.link.respond`, `orch.link.close`, `orch.link.list`, `orch.link.extend`
 - `orch.approval.list`, `orch.approval.respond`, `orch.hooks.approve`
+
+Conversation request operations:
+
+| Operation | Kind | Scope | Input | Output | Errors |
+| --- | --- | --- | --- | --- | --- |
+| `orch.link.request` | command | interact | `requestId` (uuid), `to` (node id or exact title), `reason`, `kind?` (`executor`; `peer` refused until F3-05) | `{ linkId, state, duplicate }`; a new request is `requested`, a duplicate keeps the existing state | `common.invalid_input`, `orch.forbidden`, `orch.link_invalid` |
+| `orch.link.respond` | command | admin | `linkId` (uuid), `decision` (`accept` or `decline`) | `{ linkId, state }`; `active` on accept, `closed` (`declined`) on decline | `orch.forbidden`, `orch.not_linked`, `orch.link_invalid` |
 
 The handlers receive the orchestration service as a dependency that the Worker composes; until it
 is composed every `orch.*` call fails with `common.unavailable`. A session grant is an agent
 principal whose `provider` is read from the app state at call time, never from the grant or from
 the synced links mirror; any other credential is the user. `orch.link.close`, `orch.link.create`,
-`orch.link.extend`, `orch.approval.respond` and `orch.hooks.approve` are admin scope.
-`orch.approval.list` is interact scope: the user sees every visible link without a target; an agent
-principal needs its own `executorNodeId` and receives `orch.not_linked` without one.
+`orch.link.respond`, `orch.link.extend`, `orch.approval.respond` and `orch.hooks.approve` are
+admin scope. `orch.link.request` is interact scope, but only an orchestrator agent grant may call
+it: a user bearer or an executor agent receives `orch.forbidden`.
+`orch.approval.list` is interact scope: the user sees every visible link without a target; a
+targeted user read also returns the pending request for that executor before its link is active;
+an agent principal needs its own `executorNodeId`, receives `orch.not_linked` without one, and
+always receives an empty `requests` list.
 
 Errors: `orch.*` codes map one to one. `orch.dispatch_in_flight` (also `orch.cancel` and the close
 operations) carries the blocking dispatch as `details: { dispatchId, state, round }`; the other
 dispatch refusals carry no details. An invalid dispatch text becomes `common.invalid_input` and an
 invalid dispatch transition `common.unexpected`. `orch.dispatch` and `orch.hooks.approve` also
-declare `common.invalid_input`.
+declare `common.invalid_input`. `orch.link.request` refuses `peer` and an absent or ambiguous
+`to` with `common.invalid_input` (the candidates travel in `details.candidates`).
+`orch.link.respond` returns `orch.link_invalid` with `details.reason: 'expired'` for a request
+past its 30 minute window and `details.state` for a link in any other state; an unknown link id is
+`orch.not_linked`.
 
 Results: `orch.dispatch`, `orch.spawn` and `orch.status` return the dispatch, spawn and status DTOs
 of `shared/contracts/dto/orchestration.ts`; `orch.approval.list` returns
-`{ linksRevision, links: [{ executorNodeId, approvals, hooks }] }` with the approval summary cut to
-500 characters (`shared/contracts/dto/orchestrationAttention.ts`); `orch.cancel` returns the
-dispatch view; `orch.link.list` returns `{ linksRevision, links }`; `orch.link.extend` returns
+`{ requests: [{ linkId, orchestratorNodeId, orchestratorTitle, executorNodeId, executorTitle,
+provider, reason, requestedAt, expiresAt }], linksRevision, links: [{ executorNodeId, approvals,
+hooks }] }` with the approval summary cut to 500 characters
+(`shared/contracts/dto/orchestrationAttention.ts`). A request past its 30 minute window is
+omitted from the read without writing the row; the boot and link list sweeps close it.
+`orch.cancel` returns the dispatch view; `orch.link.request` returns
+`{ linkId, state, duplicate }`; `orch.link.respond` returns `{ linkId, state }`;
+`orch.link.list` returns `{ linksRevision, links }`; `orch.link.extend` returns
 `{ linkId, roundsLimit }`; `orch.hooks.approve` returns `{ approved, restart: 'done' | 'scheduled' }`
 (`orchestrationHooksApproveResultSchema`); `orch.interrupt`, `orch.close`, `orch.link.close` and
 `orch.approval.respond` return `{ ok: true }`.

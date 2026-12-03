@@ -1,7 +1,13 @@
-import { OrchestrationError } from '../domain/agentLink'
+import {
+  isRequestExpired,
+  ORCHESTRATION_LINK_REQUEST_TTL_MS,
+  OrchestrationError,
+  type AgentLink,
+} from '../domain/agentLink'
 import { visibleLinks, type OrchestrationPrincipal } from '../domain/orchestrationAuthorization'
 import {
   ORCHESTRATION_ATTENTION_SUMMARY_MAX,
+  type OrchestrationAttentionRequestDto,
   type OrchestrationAttentionResult,
   type OrchestrationPendingApprovalDto,
   type OrchestrationPendingHookDto,
@@ -56,9 +62,62 @@ async function attentionLinkOf(ctx: OrchestrationContext, executorNodeId: string
 }
 
 /**
- * Reads the attention the user can answer from the window: approvals held by a slot and hooks
- * still waiting for trust. Authorization stays here, as in every other orchestration use case;
- * the caller only decides which links to show.
+ * A pending conversation request becomes one card. The window is derived from the request
+ * timestamp at read time, so an explicit expiry column never exists; an expired row is dropped
+ * here and closed by the boot or link list sweep.
+ */
+async function attentionRequestOf(
+  ctx: OrchestrationContext,
+  link: AgentLink,
+): Promise<OrchestrationAttentionRequestDto | null> {
+  if (link.requestedAt === null || !link.requestReason) {
+    return null
+  }
+  const requestedAt = Date.parse(link.requestedAt)
+  if (Number.isNaN(requestedAt)) {
+    return null
+  }
+  const [orchestrator, executor] = await Promise.all([
+    ctx.deps.nodes.findNode(link.orchestratorNodeId),
+    ctx.deps.nodes.findNode(link.executorNodeId),
+  ])
+  if (!orchestrator || !executor) {
+    return null
+  }
+  return {
+    linkId: link.id,
+    orchestratorNodeId: link.orchestratorNodeId,
+    orchestratorTitle: orchestrator.title || orchestrator.nodeId,
+    executorNodeId: link.executorNodeId,
+    executorTitle: executor.title || executor.nodeId,
+    provider: link.provider,
+    reason: link.requestReason,
+    requestedAt: link.requestedAt,
+    expiresAt: new Date(requestedAt + ORCHESTRATION_LINK_REQUEST_TTL_MS).toISOString(),
+  }
+}
+
+/** Only the user answers a conversation request; an agent never sees another pair's request. */
+async function attentionRequestsOf(
+  ctx: OrchestrationContext,
+  principal: OrchestrationPrincipal,
+  executorNodeId: string | null,
+): Promise<OrchestrationAttentionRequestDto[]> {
+  if (principal.kind !== 'user') {
+    return []
+  }
+  const now = ctx.deps.clock.now()
+  const requested = (await ctx.deps.links.listRequested())
+    .filter(link => !isRequestExpired(link, now))
+    .filter(link => executorNodeId === null || link.executorNodeId === executorNodeId)
+  const cards = await Promise.all(requested.map(link => attentionRequestOf(ctx, link)))
+  return cards.filter((card): card is OrchestrationAttentionRequestDto => card !== null)
+}
+
+/**
+ * Reads the attention the user can answer from the window: approvals held by a slot, hooks
+ * still waiting for trust and conversation requests waiting for a click. Authorization stays
+ * here, as in every other orchestration use case; the caller only decides which links to show.
  */
 export async function pendingAttention(
   ctx: OrchestrationContext,
@@ -66,15 +125,22 @@ export async function pendingAttention(
   executorNodeId: string | null,
 ): Promise<OrchestrationAttentionResult> {
   await ctx.authorize(principal, 'orch.approval.list', executorNodeId)
-  const visible = visibleLinks(principal, await ctx.deps.links.listActive())
+  const [activeLinks, requests] = await Promise.all([
+    ctx.deps.links.listActive(),
+    attentionRequestsOf(ctx, principal, executorNodeId),
+  ])
+  const visible = visibleLinks(principal, activeLinks)
   const selected =
     executorNodeId === null
       ? visible
       : visible.filter(link => link.executorNodeId === executorNodeId)
-  if (executorNodeId !== null && selected.length === 0) {
+  // A request is attention for the target even before an active link exists; the user opens
+  // the same window to answer it.
+  if (executorNodeId !== null && selected.length === 0 && requests.length === 0) {
     throw new OrchestrationError('orch.not_linked')
   }
   return {
+    requests,
     linksRevision: await ctx.deps.links.readLinksRevision(),
     links: await Promise.all(selected.map(link => attentionLinkOf(ctx, link.executorNodeId))),
   }

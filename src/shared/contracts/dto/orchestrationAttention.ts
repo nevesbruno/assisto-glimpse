@@ -19,6 +19,18 @@ export const orchestrationPendingHookSchema = z.strictObject({
   currentHash: z.string().min(1),
 })
 
+export const orchestrationAttentionRequestSchema = z.strictObject({
+  linkId: z.uuid(),
+  orchestratorNodeId: z.string().min(1),
+  orchestratorTitle: z.string().min(1),
+  executorNodeId: z.string().min(1),
+  executorTitle: z.string().min(1),
+  provider: z.string().min(1),
+  reason: z.string().min(1),
+  requestedAt: z.string().min(1),
+  expiresAt: z.string().min(1),
+})
+
 export const orchestrationAttentionLinkSchema = z.strictObject({
   executorNodeId: z.string().min(1),
   approvals: z.array(orchestrationPendingApprovalSchema),
@@ -26,10 +38,12 @@ export const orchestrationAttentionLinkSchema = z.strictObject({
 })
 
 export const orchestrationAttentionResultSchema = z.strictObject({
+  requests: z.array(orchestrationAttentionRequestSchema),
   linksRevision: countSchema,
   links: z.array(orchestrationAttentionLinkSchema),
 })
 
+export type OrchestrationAttentionRequestDto = z.infer<typeof orchestrationAttentionRequestSchema>
 export type OrchestrationPendingApprovalDto = z.infer<typeof orchestrationPendingApprovalSchema>
 export type OrchestrationPendingHookDto = z.infer<typeof orchestrationPendingHookSchema>
 export type OrchestrationAttentionLinkDto = z.infer<typeof orchestrationAttentionLinkSchema>
