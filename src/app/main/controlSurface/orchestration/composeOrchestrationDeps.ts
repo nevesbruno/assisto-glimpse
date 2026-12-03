@@ -257,37 +257,51 @@ export function createExecutorNodePort(deps: {
     listWorktreesForMount: notNeeded,
     listWorktreesForWorkspace: notNeeded,
   }
+  const infoOf = (
+    workspace: {
+      id: string
+      spaces: readonly { id: string; nodeIds: readonly string[] }[]
+    },
+    node: { id: string; title: string; agent: unknown; executionDirectory?: string | null },
+  ): ExecutorNodeInfo => {
+    const agent = node.agent as {
+      provider?: string
+      resumeSessionId?: string | null
+      executionDirectory?: unknown
+    } | null
+    const provider = agent?.provider ?? ''
+    // `executionDirectory` exists only on an agent node; a terminal binding has no conversation.
+    const isAgentNode = typeof agent?.executionDirectory === 'string'
+    const liveSession = deps.liveSessionOf?.(node.id) ?? null
+    return {
+      nodeId: node.id,
+      projectId: workspace.id,
+      // Empty string means the node sits outside any space (decision O3).
+      spaceId: workspace.spaces.find(s => s.nodeIds.includes(node.id))?.id ?? '',
+      provider,
+      title: node.title,
+      cwd: node.executionDirectory ?? null,
+      sessionRef:
+        isAgentNode && provider.length > 0 ? (liveSession ?? agent?.resumeSessionId ?? null) : null,
+    }
+  }
   return {
     findNode: async (nodeId): Promise<ExecutorNodeInfo | null> => {
       const state = await readState(await deps.getPersistenceStore())
       for (const workspace of state.workspaces) {
         const node = workspace.nodes.find(n => n.id === nodeId)
         if (node) {
-          const agent = node.agent as {
-            provider?: string
-            resumeSessionId?: string | null
-            executionDirectory?: unknown
-          } | null
-          const provider = agent?.provider ?? ''
-          // `executionDirectory` exists only on an agent node; a terminal binding has no conversation.
-          const isAgentNode = typeof agent?.executionDirectory === 'string'
-          const liveSession = deps.liveSessionOf?.(nodeId) ?? null
-          return {
-            nodeId,
-            projectId: workspace.id,
-            // Empty string means the node sits outside any space (decision O3).
-            spaceId: workspace.spaces.find(s => s.nodeIds.includes(nodeId))?.id ?? '',
-            provider,
-            title: node.title,
-            cwd: node.executionDirectory ?? null,
-            sessionRef:
-              isAgentNode && provider.length > 0
-                ? (liveSession ?? agent?.resumeSessionId ?? null)
-                : null,
-          }
+          return infoOf(workspace, node)
         }
       }
       return null
+    },
+    listNodesByTitle: async (projectId, title): Promise<readonly ExecutorNodeInfo[]> => {
+      const state = await readState(await deps.getPersistenceStore())
+      const workspace = state.workspaces.find(candidate => candidate.id === projectId)
+      return workspace
+        ? workspace.nodes.filter(node => node.title === title).map(node => infoOf(workspace, node))
+        : []
     },
     createExecutorNode: async (input): Promise<CreatedExecutorNode> => {
       const store = await deps.getPersistenceStore()

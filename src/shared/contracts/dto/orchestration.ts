@@ -40,6 +40,7 @@ export const orchestrationLinkCloseReasonSchema = z.enum([
   'node_deleted',
   'spawn_failed',
   'declined',
+  'expired',
 ])
 export const orchestrationLinkHealthSchema = z.enum([
   'starting',

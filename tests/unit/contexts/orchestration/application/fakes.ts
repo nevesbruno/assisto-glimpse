@@ -97,6 +97,7 @@ export class InMemoryLinks {
   public listActiveByOrchestrator = async (orq: string) =>
     [...this.rows.values()].filter(r => r.state === 'active' && r.orchestratorNodeId === orq)
   public listActive = async () => [...this.rows.values()].filter(r => r.state === 'active')
+  public listRequested = async () => [...this.rows.values()].filter(r => r.state === 'requested')
   public listByProject = async (projectId: string | null) =>
     [...this.rows.values()].filter(r => projectId === null || r.projectId === projectId)
   public readLinksRevision = async () => this.revision
@@ -287,6 +288,13 @@ export function createHarness(
   nodes.set(ORCHESTRATOR, { nodeId: ORCHESTRATOR, provider: ORCHESTRATOR_PROVIDER, title: 'orq' })
   let nodeCounter = 0
   let idCounter = 0
+  const nodeInfoOf = (node: FakeNode) => ({
+    ...node,
+    projectId: node.projectId ?? 'p1',
+    spaceId: 's1',
+    cwd: node.provider === ORCHESTRATOR_PROVIDER ? null : '/work',
+    sessionRef: node.sessionRef ?? null,
+  })
   const deps: OrchestrationDeps = {
     links,
     dispatches,
@@ -307,16 +315,12 @@ export function createHarness(
       },
       findNode: async nodeId => {
         const node = nodes.get(nodeId)
-        return node
-          ? {
-              ...node,
-              projectId: node.projectId ?? 'p1',
-              spaceId: 's1',
-              cwd: node.provider === ORCHESTRATOR_PROVIDER ? null : '/work',
-              sessionRef: node.sessionRef ?? null,
-            }
-          : null
+        return node ? nodeInfoOf(node) : null
       },
+      listNodesByTitle: async (projectId, title) =>
+        [...nodes.values()]
+          .filter(node => (node.projectId ?? 'p1') === projectId && node.title === title)
+          .map(nodeInfoOf),
     },
     tui: options.tui ?? {
       launch: async input => {

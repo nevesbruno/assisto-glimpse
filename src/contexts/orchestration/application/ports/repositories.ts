@@ -38,6 +38,8 @@ export interface AgentLinkRepository {
   ) => Promise<AgentLink | null>
   listActiveByOrchestrator: (orchestratorNodeId: string) => Promise<readonly AgentLink[]>
   listActive: () => Promise<readonly AgentLink[]>
+  /** The requests still waiting for the user; the sweep and the approval card read them. */
+  listRequested: () => Promise<readonly AgentLink[]>
   listByProject: (projectId: string | null) => Promise<readonly AgentLink[]>
   /** Monotonic counter bumped on every change, exposed as `linksRevision`. */
   readLinksRevision: () => Promise<number>

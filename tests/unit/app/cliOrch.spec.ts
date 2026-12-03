@@ -111,6 +111,7 @@ it.each([
   ['link', 'close'],
   ['link', 'list'],
   ['link', 'extend'],
+  ['connect'],
   ['approval', 'respond'],
   ['hooks', 'approve'],
 ])('orch %s has help without a connection', async (...path) => {
@@ -335,6 +336,38 @@ it('user-only commands forward their inputs', async () => {
   ])
 })
 
+it('connect asks for a link, prints the linkId and the requested state', async () => {
+  const s = server({
+    results: {
+      'orch.link.request': { linkId: ID, state: 'requested', duplicate: false },
+    },
+  })
+  expect(await run(['orch', 'connect', '--to', 'exec-api', '--reason', 'preciso'], s.io)).toBe(0)
+  expect(s.bodies[0].id).toBe('orch.link.request')
+  expect(s.bodies[0].payload).toMatchObject({ to: 'exec-api', reason: 'preciso' })
+  expect(s.bodies[0].payload.requestId).toMatch(/^[0-9a-f-]{36}$/)
+  expect(s.out()).toBe(
+    'pedido de conexão com exec-api aguardando sua confirmação no Glimpse (link 91c2aaaa-0000-4000-8000-000000000001, requested)\n',
+  )
+})
+
+it('connect with --peer exits 1 with common.invalid_input and calls nothing', async () => {
+  const s = server()
+  expect(
+    await run(['orch', 'connect', '--to', 'exec-api', '--reason', 'preciso', '--peer'], s.io),
+  ).toBe(1)
+  expect(s.fetch).not.toHaveBeenCalled()
+  const error = JSON.parse(s.err().trim().split('\n').at(-1)!).error
+  expect(error.code).toBe('common.invalid_input')
+})
+
+it('connect requires --reason and keeps the target required', async () => {
+  const s = server()
+  expect(await run(['orch', 'connect', '--to', 'exec-api'], s.io)).toBe(2)
+  expect(await run(['orch', 'connect', '--reason', 'preciso'], s.io)).toBe(2)
+  expect(s.fetch).not.toHaveBeenCalled()
+})
+
 it('spawn accepts opencode and sends it as the provider', async () => {
   const s = server()
   expect(await run(['orch', 'spawn', '--provider', 'opencode'], s.io)).toBe(0)
@@ -380,6 +413,12 @@ const realResults: [string[], string, Record<string, unknown>, string[]][] = [
     'orch.link.create',
     { linkId: ID, runtimeMode: 'service' },
     ['linkId', 'runtimeMode'],
+  ],
+  [
+    ['connect', '--to', 'e', '--reason', 'r'],
+    'orch.link.request',
+    { linkId: ID, state: 'requested', duplicate: false },
+    ['linkId', 'state', 'duplicate'],
   ],
 ]
 

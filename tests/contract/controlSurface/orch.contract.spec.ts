@@ -20,6 +20,8 @@ const matrix: Record<string, 'read' | 'interact' | 'admin'> = {
   'orch.link.create': 'admin',
   'orch.link.close': 'admin',
   'orch.link.extend': 'admin',
+  'orch.link.request': 'interact',
+  'orch.link.respond': 'admin',
   'orch.approval.respond': 'admin',
   'orch.hooks.approve': 'admin',
 }
@@ -35,7 +37,7 @@ describe('orch.* operations contract (C-02)', () => {
     expect(spawn('claude-code')).toBe(false)
   })
 
-  it('declares the twelve operations with the matrix scopes, kind and availability', () => {
+  it('declares the fourteen operations with the matrix scopes, kind and availability', () => {
     expect(orchOperations.map(op => op.id).sort()).toEqual(Object.keys(matrix).sort())
     for (const op of orchOperations) {
       expect(op.scope).toBe(matrix[op.id])
@@ -95,6 +97,62 @@ describe('orch.* operations contract (C-02)', () => {
     expect(
       byId['orch.link.extend'].input.safeParse({ linkId: uuid, rounds: 3, reason: 'r' }).success,
     ).toBe(false)
+  })
+
+  it('bounds the conversation request and refuses peer until F3-05', () => {
+    const request = (overrides: Record<string, unknown> = {}) =>
+      byId['orch.link.request'].input.safeParse({
+        requestId: uuid,
+        to: 'exec-api',
+        reason: 'preciso da API',
+        ...overrides,
+      })
+    expect(request().success).toBe(true)
+    expect(request().data?.kind).toBe('executor')
+    expect(request({ kind: 'executor' }).success).toBe(true)
+    expect(request({ kind: 'peer' }).success).toBe(false)
+    expect(request({ to: '' }).success).toBe(false)
+    expect(request({ to: 'a'.repeat(201) }).success).toBe(false)
+    expect(request({ reason: '' }).success).toBe(false)
+    expect(request({ reason: 'a'.repeat(501) }).success).toBe(false)
+    expect(request({ reason: 'linha\nquebrada' }).success).toBe(false)
+    expect(request({ extra: true }).success).toBe(false)
+    expect(request({ requestId: 'nope' }).success).toBe(false)
+
+    const respond = (overrides: Record<string, unknown> = {}) =>
+      byId['orch.link.respond'].input.safeParse({ linkId: uuid, decision: 'accept', ...overrides })
+    expect(respond().success).toBe(true)
+    expect(respond({ decision: 'decline' }).success).toBe(true)
+    expect(respond({ decision: 'later' }).success).toBe(false)
+    expect(respond({ linkId: 'nope' }).success).toBe(false)
+    expect(respond({ extra: true }).success).toBe(false)
+  })
+
+  it('accepts expired as a close reason in the link DTO', () => {
+    const base = {
+      id: uuid,
+      projectId: 'p',
+      spaceId: 's',
+      orchestratorNodeId: 'a',
+      executorNodeId: 'b',
+      kind: 'executor',
+      origin: 'conversation_request',
+      runtimeMode: 'service',
+      provider: 'codex',
+      state: 'closed',
+      closeReason: 'expired',
+      health: 'unavailable',
+      roundsUsed: 0,
+      roundsLimit: 3,
+      createdAt: 't',
+      updatedAt: 't',
+      revision: 1,
+    }
+    expect(orchestrationLinkDtoSchema.safeParse(base).success).toBe(true)
+    expect(
+      orchestrationLinkDtoSchema.safeParse({ ...base, closeReason: 'expired', state: 'requested' })
+        .success,
+    ).toBe(true)
   })
 
   it('carries kind, state and health in the link DTO', () => {

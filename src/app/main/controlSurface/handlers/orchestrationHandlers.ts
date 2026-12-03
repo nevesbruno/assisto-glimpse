@@ -15,6 +15,8 @@ import {
   orchLinkCreateOperation,
   orchLinkExtendOperation,
   orchLinkListOperation,
+  orchLinkRequestOperation,
+  orchLinkRespondOperation,
   orchSpawnOperation,
   orchStatusOperation,
 } from '../../../../shared/contracts/controlSurface/operations/domains/orch'
@@ -115,12 +117,23 @@ export function registerOrchestrationHandlers(
     orchLinkListOperation,
     handler(async ({ service, links }, p, input) => {
       await assertAuthorized(links, p, 'orch.link.list', null)
+      await service.expireRequestedLinks()
       const listed = visibleLinks(p, await links.listByProject(input.projectId ?? null))
       return {
         linksRevision: await links.readLinksRevision(),
         links: listed.map(link => linkDtoOf(link, service.healthOf(link.executorNodeId))),
       }
     }),
+  )
+  registerOperation(
+    controlSurface,
+    orchLinkRequestOperation,
+    handler(({ service }, p, input) => service.requestLink(p, input)),
+  )
+  registerOperation(
+    controlSurface,
+    orchLinkRespondOperation,
+    handler(({ service }, p, input) => service.respondLinkRequest(p, input)),
   )
   registerOperation(
     controlSurface,

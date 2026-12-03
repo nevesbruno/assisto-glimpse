@@ -33,6 +33,8 @@ import { pendingAttention } from './pendingAttention'
 import { approveHooks, type ApproveHooksInput } from './hookApprovals'
 import { createLink, type CreateLinkInput } from './linkCreate'
 import { extendLinkRounds } from './linkLifecycle'
+import { expireRequestedLinks, requestLink, type RequestLinkInput } from './requestLink'
+import { respondLinkRequest, type RespondLinkRequestInput } from './respondLinkRequest'
 import type {
   AgentLinkRepository,
   Clock,
@@ -179,6 +181,19 @@ export class OrchestrationService {
     return createLink(this.ctx, principal, input)
   }
 
+  public requestLink(principal: OrchestrationPrincipal, input: RequestLinkInput) {
+    return requestLink(this.ctx, principal, input)
+  }
+
+  public respondLinkRequest(principal: OrchestrationPrincipal, input: RespondLinkRequestInput) {
+    return respondLinkRequest(this.ctx, principal, input)
+  }
+
+  /** Closes the requests past the TTL; the boot and the link list call it before reading. */
+  public expireRequestedLinks(): Promise<void> {
+    return expireRequestedLinks(this.ctx)
+  }
+
   public pendingAttention(principal: OrchestrationPrincipal, input: { executorNodeId?: string }) {
     return pendingAttention(this.ctx, principal, input.executorNodeId ?? null)
   }
@@ -201,6 +216,7 @@ export class OrchestrationService {
   /** Opens the pump once the boot work is done. */
   public async finishBoot(): Promise<void> {
     this.booted = true
+    await expireRequestedLinks(this.ctx)
     for (const link of await this.deps.links.listActive()) {
       this.ctx.wake(link.executorNodeId)
     }

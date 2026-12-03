@@ -58,6 +58,13 @@ function harness() {
     respondApproval: vi.fn(async () => undefined),
     approveHooks: vi.fn(async () => ({ approved: 2, restart: 'scheduled' as const })),
     createLink: vi.fn(async () => ({ linkId: LINK_ID, runtimeMode: 'service' as const })),
+    requestLink: vi.fn(async () => ({
+      linkId: LINK_ID,
+      state: 'requested' as const,
+      duplicate: false,
+    })),
+    respondLinkRequest: vi.fn(async () => ({ linkId: LINK_ID, state: 'active' as const })),
+    expireRequestedLinks: vi.fn(async () => undefined),
     healthOf: vi.fn(() => 'ready' as const),
     assertDirectInput: vi.fn(async () => undefined),
   }
@@ -105,7 +112,7 @@ const dispatchPayload = { dispatchId: uuid, to: 'exec', text: 'go' }
 const userPrincipal = { kind: 'user' }
 
 describe('orchestration handlers', () => {
-  it('registers the twelve operations with the declared kind', () => {
+  it('registers the fourteen operations with the declared kind', () => {
     const { registered } = harness()
     expect([...registered.keys()].sort()).toEqual(orchOperations.map(op => op.id).sort())
     for (const op of orchOperations) {
@@ -149,6 +156,18 @@ describe('orchestration handlers', () => {
       'createLink',
       { linkId: LINK_ID, runtimeMode: 'service' },
     ],
+    [
+      'orch.link.request',
+      { requestId: uuid, to: 'exec', reason: 'preciso' },
+      'requestLink',
+      { linkId: LINK_ID, state: 'requested', duplicate: false },
+    ],
+    [
+      'orch.link.respond',
+      { linkId: LINK_ID, decision: 'accept' },
+      'respondLinkRequest',
+      { linkId: LINK_ID, state: 'active' },
+    ],
   ] as const)(
     '%s delegates to the service with the user principal',
     async (id, payload, method, result) => {
@@ -178,11 +197,12 @@ describe('orchestration handlers', () => {
   })
 
   it('orch.link.list returns the links with their health and the revision', async () => {
-    const { call, links } = harness()
+    const { call, links, service } = harness()
     const result = (await call('orch.link.list', { projectId: 'p1' }, user)) as {
       linksRevision: number
       links: { id: string; health: string }[]
     }
+    expect(service.expireRequestedLinks).toHaveBeenCalledTimes(1)
     expect(links.listByProject).toHaveBeenCalledWith('p1')
     expect(result.linksRevision).toBe(9)
     expect(result.links).toMatchObject([{ id: LINK_ID, health: 'ready', executorNodeId: 'exec' }])

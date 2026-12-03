@@ -38,7 +38,7 @@ describe('orch.approval.list contract', () => {
   })
 
   it('stays outside the twelve orch operations and only declares registered errors', () => {
-    expect(orchOperations).toHaveLength(12)
+    expect(orchOperations).toHaveLength(14)
     expect(orchOperations.map(op => op.id)).not.toContain('orch.approval.list')
     for (const code of ORCHESTRATION_ERROR_CODES) {
       expect(APP_ERROR_CODES).toContain(code)

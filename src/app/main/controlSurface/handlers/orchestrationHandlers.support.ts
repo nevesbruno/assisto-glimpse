@@ -31,6 +31,9 @@ export type OrchestrationHandlerService = Pick<
   | 'respondApproval'
   | 'approveHooks'
   | 'createLink'
+  | 'requestLink'
+  | 'respondLinkRequest'
+  | 'expireRequestedLinks'
   | 'healthOf'
   | 'assertDirectInput'
 >

@@ -230,6 +230,10 @@ export class SqliteAgentLinkRepository implements AgentLinkRepository {
     return this.many("state = 'active'")
   }
 
+  public async listRequested(): Promise<readonly AgentLink[]> {
+    return this.many("state = 'requested'")
+  }
+
   /** `null` lists every project, as `orch.link.list` does without `projectId`. */
   public async listByProject(projectId: string | null): Promise<readonly AgentLink[]> {
     return projectId === null ? this.many('1 = 1') : this.many('project_id = ?', projectId)

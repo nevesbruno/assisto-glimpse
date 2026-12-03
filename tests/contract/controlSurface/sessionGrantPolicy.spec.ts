@@ -54,6 +54,10 @@ it('classifies every registered operation explicitly and preserves the admin cei
     }
   }
 })
+it('F3-02b1: keeps the conversation request with orchestrators and respond with the user', () => {
+  expect(SESSION_GRANT_POLICY['orch.link.request'].access).toBe('allow')
+  expect(SESSION_GRANT_POLICY['orch.link.respond'].access).toBe('deny')
+})
 it.each(REQUIRED_SESSION_GRANT_DENIALS)(
   'denies $id before validation as required by S1a',
   async op => {

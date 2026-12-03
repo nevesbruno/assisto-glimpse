@@ -27,6 +27,8 @@ export interface CreatedExecutorNode {
 export interface ExecutorNodePort {
   createExecutorNode: (input: CreateExecutorNodeInput) => Promise<CreatedExecutorNode>
   findNode: (nodeId: string) => Promise<ExecutorNodeInfo | null>
+  /** Nodes whose title matches exactly inside the project, for the conversation request. */
+  listNodesByTitle: (projectId: string, title: string) => Promise<readonly ExecutorNodeInfo[]>
 }
 
 export interface LaunchExecutorTuiInput {

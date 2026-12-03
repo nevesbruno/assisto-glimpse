@@ -75,6 +75,21 @@ describe('SqliteAgentLinkRepository', () => {
     expect((await other.findById('l1'))?.roundsUsed).toBe(1)
   })
 
+  it('lists only the requested links, kept apart from the active ones', async () => {
+    const requested = {
+      ...buildLink('r1', 'exec-r1'),
+      state: 'requested' as const,
+      origin: 'conversation_request' as const,
+      requestReason: 'why',
+      requestedAt: '2026-11-09T12:00:00.000Z',
+    }
+    await repo.insert(requested)
+    await repo.insert(buildLink('l1', 'exec-a'))
+    await repo.insert(closeLink(buildLink('l2', 'exec-b'), 'declined', new Date()))
+    expect((await repo.listRequested()).map(link => link.id)).toEqual(['r1'])
+    expect(await repo.listRequested()).toEqual([requested])
+  })
+
   it('lists by orchestrator, activity and project', async () => {
     const a = buildLink('l1', 'exec-a')
     const b = buildLink('l2', 'exec-b', { projectId: 'project-2' })

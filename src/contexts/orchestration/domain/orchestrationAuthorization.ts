@@ -16,6 +16,8 @@ export type OrchestrationOperation =
   | 'orch.link.create'
   | 'orch.link.close'
   | 'orch.link.extend'
+  | 'orch.link.request'
+  | 'orch.link.respond'
   | 'orch.approval.list'
   | 'orch.approval.respond'
   | 'orch.hooks.approve'
@@ -108,6 +110,10 @@ export function authorizeOrchestration(input: AuthorizeOrchestrationInput): Auth
     return FORBIDDEN
   }
   if (operation === 'orch.spawn') {
+    return ALLOWED
+  }
+  // Any active orchestrator may ask for a new link; the target resolution owns the rest.
+  if (operation === 'orch.link.request') {
     return ALLOWED
   }
   if (!TARGETED_OPERATIONS.includes(operation)) {

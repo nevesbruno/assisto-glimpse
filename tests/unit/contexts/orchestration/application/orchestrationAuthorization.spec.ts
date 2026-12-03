@@ -86,6 +86,34 @@ describe('authorization in the application (U-09)', () => {
     expect(await spawnAs(otherOrq, 'x3')).not.toBe('orch.forbidden')
   })
 
+  it('F3-02b1: request is open to a free orchestrator and respond belongs to the user', async () => {
+    const { harness, executor } = await setup()
+    harness.nodes.set('exec-free', {
+      nodeId: 'exec-free',
+      provider: 'codex',
+      title: 'free',
+    })
+    const request = (principal: OrchestrationPrincipal) =>
+      code(
+        harness.service.requestLink(principal, {
+          requestId: uuidFrom('request-auth'),
+          to: 'exec-free',
+          reason: 'preciso',
+        }),
+      )
+    expect(await request(orq)).toBe('allowed')
+    expect(await request(plainWindow)).toBe('orch.forbidden')
+    expect(await request(executor)).toBe('orch.forbidden')
+    expect(await request(USER)).toBe('orch.forbidden')
+
+    const linkId = [...harness.links.rows.values()].find(link => link.state === 'requested')!.id
+    const respond = (principal: OrchestrationPrincipal, decision: 'accept' | 'decline') =>
+      code(harness.service.respondLinkRequest(principal, { linkId, decision }))
+    expect(await respond(orq, 'accept')).toBe('orch.forbidden')
+    expect(await respond(executor, 'accept')).toBe('orch.forbidden')
+    expect(await respond(USER, 'decline')).toBe('allowed')
+  })
+
   it('A6: admin operations are out of reach for any agent and open to the user', async () => {
     const { harness, executor, linkId } = await setup()
     const extend = (principal: OrchestrationPrincipal) =>

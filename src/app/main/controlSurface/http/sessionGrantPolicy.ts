@@ -208,6 +208,8 @@ export const SESSION_GRANT_POLICY = {
   'orch.link.create': deny('link administration belongs to the orchestrator or the user'),
   'orch.link.extend': deny('link administration belongs to the orchestrator or the user'),
   'orch.link.list': allow,
+  'orch.link.request': allow,
+  'orch.link.respond': deny('a connection request is answered by the user in OpenCove'),
   'orch.spawn': allow,
   'orch.status': allow,
   'session.finalMessageForNode': allow,

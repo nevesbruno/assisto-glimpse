@@ -16,7 +16,7 @@ Esta é uma parte do [ADR da orquestração por serviço de executor](ADR-orches
 | `origin` | `orchestrator_spawn`; `canvas_manual` já na fase 2, pelo `orch.link.create`; `conversation_request` na fase 3 |
 | `runtime_mode` | `service`; `terminal` fica reservado para o fallback futuro |
 | `provider` | Provedor do executor |
-| `state` e `close_reason` | `requested` (fase 3), `active` ou `closed`; motivos `orchestrator`, `user`, `node_deleted`, `spawn_failed` e, na fase 3, `declined` |
+| `state` e `close_reason` | `requested` (fase 3), `active` ou `closed`; motivos `orchestrator`, `user`, `node_deleted`, `spawn_failed` e, na fase 3, `declined` e `expired` |
 | `request_reason` e `requested_at` | Motivo dado pelo orquestrador e horário do pedido, na fase 3 |
 | `messages_limit`, `messages_used_source` e `messages_used_target` | Teto e contagem por lado da conversa entre orquestradores, padrão 5, usados na fase 3 |
 | `spawn_request_id` | `requestId` do `orch.spawn` que criou a ligação; nulo nas demais origens |
@@ -31,7 +31,7 @@ Invariantes:
 - **L2.** Em `executor`, origem `claude-code` e destino `codex` ou `opencode`, em nós diferentes do mesmo projeto, e o executor nunca despacha. Em `peer`, dois nós `claude-code` diferentes do mesmo projeto, e nenhum vira executor do outro.
 - **L3.** `closed` é final, e religar cria linha nova.
 - **L4.** Nó apagado fecha a ligação com `node_deleted`, cancela o despacho `queued` e encerra o serviço.
-- **L5.** Ligação pedida em conversa nasce `requested` e só vira `active` com o clique do usuário. Recusa fecha com `declined`, e o pedido fica sem prazo, esperando a resposta, por decisão do Bruno.
+- **L5.** Ligação pedida em conversa nasce `requested` e só vira `active` com o clique do usuário. Recusa fecha com `declined`; o pedido vence em 30 minutos (`ORCHESTRATION_LINK_REQUEST_TTL_MS`), checado na resposta e na leitura, com varredura no boot, e fecha com `expired`, nunca com `declined`.
 - **L7.** `orch.spawn` é idempotente por `requestId`: índice único `(orchestrator_node_id, spawn_request_id)`. O `dispatchId` do despacho inicial é derivado de `orchestratorNodeId:requestId` (uuid v5), no mesmo escopo do índice único, e a repetição devolve a ligação existente com `duplicate:true`, sem criar nó nem despacho novo.
 - **L6.** Em `peer`, cada lado manda até 5 mensagens por conversa. No teto, os dois param e o usuário é avisado, e só ele estende.
 
@@ -300,8 +300,8 @@ Seção nova em `src/app/cli/skill/SKILL.md`, com cerca de 20 linhas e carregada
 | `orch.link.extend` | admin | `linkId`, `rounds` (1 ou 2) e `reason` | Novo limite |
 | `orch.approval.respond` | admin | `executorNodeId`, `requestId` e `decision` | ok |
 | `orch.hooks.approve` | admin | `executorNodeId` e `keys` | Aprovações gravadas e reinício do serviço agendado |
-| `orch.link.request` (fase 3) | interact | `requestId` (uuid), `to` (título ou id do nó), `kind` e `reason` | Ligação `requested` aguardando o clique do usuário |
-| `orch.link.respond` (fase 3) | admin | `linkId` e `decision` (`accept` ou `decline`) | Ligação `active` ou `closed(declined)` |
+| `orch.link.request` | interact | `requestId` (uuid), `to` (título ou id do nó), `kind` e `reason` | Ligação `requested` aguardando o clique do usuário |
+| `orch.link.respond` | admin | `linkId` e `decision` (`accept` ou `decline`) | Ligação `active` ou `closed(declined)` |
 | `orch.message` (fase 3) | interact | `messageId` (uuid), `to` e `text` | Mensagem na caixa de saída do outro orquestrador, com contagem do lado |
 
 Q1 (decisão de 11/11/2026, opção C): o `orch.link.create` segue relançando a TUI do nó executor sempre, como hoje. A confirmação no canvas antes do reinício fica para a fase seguinte (F3-02). Religar um nó que já tinha ligação não pode deixá-lo em `exited`, e isso é correção da onda 5 (cards D1 e D2). D2: no religar, o kill da TUI antiga é adiado cerca de 3 s para o renderer receber a sessão nova; o close mata na hora.
@@ -392,7 +392,7 @@ Motivos de falha (`state: failed`):
 | `opencove orch approval respond --to <nó> --request <id> --decision <decisão>` | `orch.approval.respond` | Só usuário |
 | `opencove orch hooks approve --to <nó> --key <key>` | `orch.hooks.approve` | Só usuário |
 | `opencove agent read --node <nó> --turn <id>` | Existente | Resultado completo do turno |
-| `opencove orch connect --to <sessão> [--peer] --reason <texto>` (fase 3) | `orch.link.request` | `pedido de conexão com X aguardando sua confirmação no Glimpse` |
+| `opencove orch connect --to <alvo> --reason <texto>` | `orch.link.request` | `pedido de conexão com X aguardando sua confirmação no Glimpse` |
 | `opencove orch message --to <orquestrador> --text <texto>` (fase 3) | `orch.message` | `mensagem 3/5 entregue na fila de orq-b` |
 
 - A CLI gera `dispatchId` e `requestId` por invocação, imprime o `dispatchId` antes de chamar o Worker (como `agent prompt`) e o reaproveita nas novas tentativas de transporte. `--id` permite reuso explícito, inclusive depois de timeout, e em `orch cancel` exige o UUID inteiro do despacho, que o `orch status` e a mensagem de `orch dispatch` imprimem. O `d=` de 4 caracteres dos avisos serve só para correlacionar; o servidor não aceita prefixo.

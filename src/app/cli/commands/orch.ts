@@ -350,6 +350,66 @@ const closeCommand = simple(
   ['ok', 'to'],
 )
 
+const connectCommand = defineCommand({
+  path: ['orch', 'connect'],
+  connect: true,
+  operation: 'orch.link.request',
+  usage: '--to <alvo> --reason <texto>',
+  summary: 'Ask the user to link an executor to you',
+  description: [
+    'Ask the user for a link to an executor node. The link is created as requested and only the click in the approvals window turns it active; the request expires in 30 minutes.',
+    'A second request for the same pair returns the same link. Answering is user only.',
+    'Exit codes: 0 registered; 1 refused; 2 invalid input; 130 interruption.',
+  ].join('\n\n'),
+  options: {
+    to: {
+      type: 'string',
+      valueName: 'node',
+      required: true,
+      description: 'Executor node title or ID',
+    },
+    reason: {
+      type: 'string',
+      valueName: 'text',
+      required: true,
+      description: 'Why you need the link; the user reads it in the confirmation',
+    },
+    peer: {
+      type: 'boolean',
+      description: 'Ask for a peer link (arrives with F3-05)',
+    },
+  },
+  examples: ['opencove orch connect --to exec-api --reason "A API precisa de testes"'],
+  render: declaredOutput(['linkId', 'state', 'duplicate'], { linkId: 'l' }),
+  buildInput: ({ options }) => {
+    if (options.peer) {
+      throw new CliError(
+        'common.invalid_input',
+        1,
+        'peer ainda não existe; o pedido de conexão com peer chega no F3-05.',
+        'Use opencove orch connect sem --peer.',
+      )
+    }
+    return {
+      requestId: randomUUID(),
+      to: options.to,
+      reason: options.reason,
+    }
+  },
+  async execute(ctx) {
+    const result = await ctx.invoke('orch.link.request', ctx.input)
+    return { ...(result as object), to: ctx.options.to }
+  },
+  textOutput: result => {
+    const r = field<{ linkId: string; state: string; duplicate?: boolean; to: string }>(result)
+    return line(
+      r.duplicate
+        ? `pedido de conexão com ${r.to} já registrado (link ${r.linkId}, ${r.state})`
+        : `pedido de conexão com ${r.to} aguardando sua confirmação no Glimpse (link ${r.linkId}, ${r.state})`,
+    )
+  },
+})
+
 const linkId: OptionSpec = {
   type: 'string',
   valueName: 'linkId',
@@ -491,5 +551,6 @@ export const orchCommands: Command[] = [
   cancelCommand,
   interruptCommand,
   closeCommand,
+  connectCommand,
   ...userCommands,
 ]

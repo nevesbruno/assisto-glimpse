@@ -33,11 +33,14 @@ export type AgentLinkCloseReason =
   | 'node_deleted'
   | 'spawn_failed'
   | 'declined'
+  | 'expired'
 
 export const ORCHESTRATOR_PROVIDER = 'claude-code'
 export const EXECUTOR_PROVIDERS: readonly string[] = ['codex', 'opencode']
 export const DEFAULT_ROUNDS_LIMIT = 3
 export const DEFAULT_MESSAGES_LIMIT = 5
+/** A link request waits this long for the user's click; checked in the response and in every read. */
+export const ORCHESTRATION_LINK_REQUEST_TTL_MS = 30 * 60_000
 
 export interface AgentLink {
   readonly id: string
@@ -74,6 +77,19 @@ export interface LinkNodeRef {
   readonly provider: string
 }
 
+export interface CreateRequestedLinkInput {
+  readonly id: string
+  readonly spaceId: string
+  readonly orchestrator: LinkNodeRef
+  readonly executor: LinkNodeRef
+  /** Conversation of the executor node, kept for the activation. */
+  readonly executorSessionRef?: string | null
+  readonly requestReason: string
+  /** Active links, read to keep an executor from dispatching. */
+  readonly existingLinks: readonly AgentLink[]
+  readonly now: Date
+}
+
 export interface CreateExecutorLinkInput {
   readonly id: string
   readonly spaceId: string
@@ -94,10 +110,12 @@ export function isActiveLink(link: AgentLink): boolean {
   return link.state === 'active'
 }
 
-export function createExecutorLink(input: CreateExecutorLinkInput): AgentLink {
-  const { orchestrator, executor, existingLinks } = input
-  const active = existingLinks.filter(isActiveLink)
-
+/** L2, shared by the spawn, the canvas and the conversation request. */
+export function assertLinkEndpoints(
+  orchestrator: LinkNodeRef,
+  executor: LinkNodeRef,
+  activeLinks: readonly AgentLink[],
+): void {
   if (orchestrator.provider !== ORCHESTRATOR_PROVIDER) {
     invalid('orchestrator must be a claude-code agent')
   }
@@ -110,12 +128,76 @@ export function createExecutorLink(input: CreateExecutorLinkInput): AgentLink {
   if (orchestrator.projectId !== executor.projectId) {
     invalid('link never crosses projects')
   }
-  if (active.some(link => link.executorNodeId === executor.nodeId)) {
-    invalid('executor already has an active link')
-  }
-  if (active.some(link => link.executorNodeId === orchestrator.nodeId)) {
+  if (activeLinks.some(link => link.executorNodeId === orchestrator.nodeId)) {
     invalid('an executor never dispatches')
   }
+}
+
+export function assertExecutorFree(
+  executorNodeId: string,
+  activeLinks: readonly AgentLink[],
+): void {
+  if (activeLinks.some(link => link.executorNodeId === executorNodeId)) {
+    invalid('executor already has an active link')
+  }
+}
+
+/** The request waits for the user; the service only starts when the request becomes active. */
+export function createRequestedLink(input: CreateRequestedLinkInput): AgentLink {
+  const active = input.existingLinks.filter(isActiveLink)
+  assertLinkEndpoints(input.orchestrator, input.executor, active)
+  const now = input.now.toISOString()
+  return {
+    id: input.id,
+    projectId: input.orchestrator.projectId,
+    spaceId: input.spaceId,
+    orchestratorNodeId: input.orchestrator.nodeId,
+    executorNodeId: input.executor.nodeId,
+    kind: 'executor',
+    origin: 'conversation_request',
+    runtimeMode: 'service',
+    provider: input.executor.provider,
+    state: 'requested',
+    closeReason: null,
+    requestReason: input.requestReason,
+    requestedAt: now,
+    messagesLimit: DEFAULT_MESSAGES_LIMIT,
+    messagesUsedSource: 0,
+    messagesUsedTarget: 0,
+    spawnRequestId: null,
+    executorSessionRef: input.executorSessionRef ?? null,
+    servicePid: null,
+    serviceTokenSha256: null,
+    roundsUsed: 0,
+    roundsLimit: DEFAULT_ROUNDS_LIMIT,
+    createdAt: now,
+    updatedAt: now,
+    closedAt: null,
+    revision: 1,
+  }
+}
+
+/** Fail closed: a requested link without a readable timestamp cannot prove it is fresh. */
+export function isRequestExpired(link: AgentLink, now: Date): boolean {
+  if (link.state !== 'requested') {
+    return false
+  }
+  if (link.requestedAt === null) {
+    return true
+  }
+  const requestedAt = Date.parse(link.requestedAt)
+  if (Number.isNaN(requestedAt)) {
+    return true
+  }
+  return now.getTime() - requestedAt >= ORCHESTRATION_LINK_REQUEST_TTL_MS
+}
+
+export function createExecutorLink(input: CreateExecutorLinkInput): AgentLink {
+  const { orchestrator, executor, existingLinks } = input
+  const active = existingLinks.filter(isActiveLink)
+
+  assertLinkEndpoints(orchestrator, executor, active)
+  assertExecutorFree(executor.nodeId, active)
 
   const now = input.now.toISOString()
   return {
