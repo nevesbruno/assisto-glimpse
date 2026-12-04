@@ -92,3 +92,49 @@ Ordem: F3-02b1 (backend do pedido) precede F3-02b2 (cartão na janela). F3-04 (p
 
 `pnpm build:cli` e depois `vitest run tests/unit/contexts/orchestration tests/contract/controlSurface/orch.attention.contract.spec.ts src/app/renderer/shell/components/OrchestrationApprovalsWindow.spec.tsx`. `pnpm arch:test` e `pnpm check` antes do commit.
 
+
+### F3-04 Tarefa real de ponta a ponta
+
+| Campo | Valor |
+| --- | --- |
+| Objetivo | Um maestro `claude-code` liga dois executores por conversa, despacha trabalho real, recebe o aviso e lê o resultado, sem tocar no terminal do app. Custo medido uma vez. |
+| Papel | execução do Bruno, com o agente acompanhando e registrando evidência |
+| Depende de | F3-02b1, F3-02b2 e o build de 3 dez 15:50 (`dist/linux-unpacked`, já com os dois cards) |
+
+**Preparação**
+
+- Projeto novo em `/tmp/opencode/glimpse/f3-04/run`, vazio.
+- Três nós: `orq` (claude-code, Sonnet pelo `~/.claude/settings.json`), `exec-a` (codex) e `exec-b` (opencode). Os dois executores já estão autenticados na máquina.
+- Abrir o terminal do `orq` e confirmar que `opencove orch status` responde com lista vazia.
+
+**Roteiro**
+
+1. Ligar o primeiro executor por conversa, do terminal do `orq`: `opencove orch connect --to "exec-a" --reason "F3-04 ligação A"`. O cartão aparece na janela de aprovações do Control Center; clicar Permitir. Conferir com `opencove orch status` que `exec-a` está ativo e sem despacho aberto.
+2. Repetir para `exec-b`, com motivo próprio.
+3. Despacho real A: `opencove orch dispatch --to exec-a --text "Crie o arquivo f3-04-a.md com um parágrafo explicando o que é um despacho de orquestração."`. Guardar o `dispatchId` impresso, esperar o aviso e ler o resultado com `opencove agent read --node exec-a`.
+4. Despacho real B: `opencove orch dispatch --to exec-b --text "Crie o arquivo f3-04-b.md com três linhas listando os arquivos do diretório atual."`. Mesma coleta.
+5. Fechar com `opencove orch close --to exec-a` e o mesmo para `exec-b`. Reabrir o projeto e conferir que a conversa e o scrollback continuam lá.
+
+**Custo**
+
+- Orquestrador: `/cost` no terminal do `claude` ou a soma dos campos `usage` em `~/.claude/projects/<projeto>/*.jsonl`.
+- Executor codex: contagem de tokens nos JSONL de `~/.codex/sessions/2026/`.
+- Executor opencode: `opencode stats`.
+- Registrar total em dólar, por papel, e o tempo de parede de cada despacho.
+
+**Aceite verificável**
+
+- Duas ligações ativas criadas só pelo clique no cartão, sem terminal do app.
+- Dois despachos aceitos, dois avisos recebidos e dois resultados lidos, com `dispatchId` inteiro no relatório.
+- Nenhum despacho perdido ou duplicado depois de fechar e reabrir.
+- Scrollback e conversa intactos no nó do executor.
+- Custo total em dólar registrado, com token de entrada e saída por papel.
+- Nenhum nó termina em `exited` por falha de serviço.
+
+**Riscos**
+
+- Pedido com mais de 30 minutos expira; repetir o `orch connect` devolve o mesmo `linkId` enquanto a linha existir.
+- Executor com despacho em voo recusa o próximo; `orch status` mostra `admissao=bloqueada`.
+- Nó aberto antes de hoje ainda herda Opus; reabrir para pegar Sonnet.
+- Falha de runtime no aceite fecha a ligação com `spawn_failed`; nesse caso registrar o erro do serviço e não repetir às cegas.
+
