@@ -18,19 +18,18 @@ export function normalizePixelEffectSettings(
     value.uiTheme === 'pixel' ||
     value.uiTheme === 'pixel-light' ||
     savedUiTheme.startsWith('plugin:')
-  // @compat settings-legacy-fields
-  const legacyPixelTheme = value.uiTheme === 'pixel' || value.uiTheme === 'pixel-light'
+  const savedPixelTheme = value.uiTheme === 'pixel' || value.uiTheme === 'pixel-light'
   return {
     canvasBackgroundStyle: normalizeCanvasBackgroundStyle(
       value.canvasBackgroundStyle,
       // @compat settings-legacy-fields
       normalizeBoolean(value.canvasPixelBackgroundEnabled),
       // @compat settings-legacy-fields
-      legacyPixelTheme ? 'pixel' : 'off',
+      savedPixelTheme ? 'pixel' : 'off',
     ),
     // Ambient twinkle and cloud drift on the pixel wall; reduced motion still stops it.
     canvasBackgroundTwinkleEnabled:
-      normalizeBoolean(value.canvasBackgroundTwinkleEnabled) ?? legacyPixelTheme,
+      normalizeBoolean(value.canvasBackgroundTwinkleEnabled) ?? savedPixelTheme,
     nodeCreationPixelEffectEnabled:
       normalizeBoolean(value.nodeCreationPixelEffectEnabled) ??
       /* @compat settings-legacy-fields */ legacyEnabled,
