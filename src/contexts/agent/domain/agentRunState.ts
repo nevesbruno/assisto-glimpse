@@ -31,6 +31,8 @@ export interface AgentRunObservation {
   blockedSummary?: AgentRunSnapshot['blockedSummary']
   emittedAtMs?: number
   hookEventName?: string
+  /** Metadata-derived at-prompt fence; it is not provider hook evidence. */
+  syntheticSessionStart?: true
   boundary?:
     | {
         kind: 'start'
@@ -163,6 +165,7 @@ export function transitionAgentRun(
   const observations = observation
     ? { ...model.observations, [observation.source]: observation }
     : model.observations
+  const sessionFile = observations.session_file
   const hook = [
     observations.claude_hook,
     observations.codex_hook,
@@ -170,6 +173,17 @@ export function transitionAgentRun(
     observations.executor_service,
   ]
     .filter((value): value is AgentRunObservation => Boolean(value))
+    // A metadata-derived SessionStart proves the prompt came up; it does not own later state.
+    // Once the session file carries a live turn record, that record outranks the synthetic fence.
+    .filter(
+      value =>
+        !(
+          value.syntheticSessionStart &&
+          sessionFile &&
+          !sessionFile.baseline &&
+          sessionFile.observedAt >= value.observedAt
+        ),
+    )
     .sort((a, b) => b.observedAt - a.observedAt)[0]
   const decision = resolveAgentRunStateAuthority({
     hookInstallState: hook ? 'installed' : 'not_required',

@@ -236,6 +236,7 @@ export class AgentRunStateRuntime {
       observedAt: this.now(),
       state: 'idle',
       hookEventName: 'SessionStart',
+      syntheticSessionStart: true,
       // The first SessionStart of a new invocation closes the turn the crash left unobserved;
       // the outcome is unknown because no provider reply proves it.
       boundary: { kind: 'end', outcome: 'unknown' },
