@@ -98,8 +98,13 @@ const WINDOWS_UPLOAD_PATHS =
 function retryProblems(workflow: string): string[] {
   const problems: string[] = []
   const macos = jobText(workflow, 'ci-macos')
-  if (jobLevel(macos, 'if') !== "github.event_name != 'pull_request'") {
-    problems.push('ci-macos must run only outside pull requests')
+  if (
+    jobLevel(macos, 'if') !==
+    "github.repository == 'DeadWaveWave/opencove' && github.event_name != 'pull_request'"
+  ) {
+    problems.push(
+      'ci-macos must run only in the upstream repository and only outside pull requests',
+    )
   }
   // Retries are the exception: one retry after the merge on the macOS shards, and one on the
   // Windows E2E step on every event (#698), where the next step judges the retried tests. None
@@ -161,8 +166,8 @@ function macosPlatformProblems(workflow: string): string[] {
   const problems: string[] = []
   const job = jobText(workflow, 'macos-platform')
   const step = stepText(job, E2E_STEP)
-  if (jobLevel(job, 'if')) {
-    problems.push('macos-platform must run on every event')
+  if (jobLevel(job, 'if') !== "github.repository == 'DeadWaveWave/opencove'") {
+    problems.push('macos-platform must run only in the upstream repository')
   }
   if (!/^ {8}run: node scripts\/run-macos-platform-e2e\.mjs$/m.test(step)) {
     problems.push(`${E2E_STEP}: the command must be exactly "${E2E_COMMAND}"`)
@@ -210,7 +215,10 @@ function statusProblems(workflow: string): string[] {
       "main-status must run on push runs, always: if: github.event_name == 'push' && always()",
     )
   }
-  const expected = ids.filter(id => id !== 'main-status' && id !== 'e2e-duration-summary').sort()
+  // The fork gates only its Linux jobs; the macOS and Windows jobs stay guarded for upstream.
+  const expected = ids
+    .filter(id => id !== 'main-status' && (id.endsWith('-ubuntu') || id === 'e2e-duration-summary'))
+    .sort()
   if (needsOf(job).sort().join() !== expected.join()) {
     problems.push(
       `main-status needs must be ${expected.join(', ')} (got ${needsOf(job).join(', ')})`,
@@ -373,7 +381,7 @@ describe('ci.yml macOS shards', () => {
       'ci-macos without its condition',
       mutate(
         ciWorkflow,
-        `    ${POST_MERGE_ONLY}\n    strategy:\n      fail-fast: false\n      matrix:\n        shard: [1, 2, 3]\n\n    runs-on: macos-latest`,
+        `    if: github.repository == 'DeadWaveWave/opencove' && github.event_name != 'pull_request'\n    strategy:\n      fail-fast: false\n      matrix:\n        shard: [1, 2, 3]\n\n    runs-on: macos-latest`,
         '    strategy:\n      fail-fast: false\n      matrix:\n        shard: [1, 2, 3]\n\n    runs-on: macos-latest',
       ),
       'only outside pull requests',
@@ -520,12 +528,12 @@ describe('ci.yml macOS shards', () => {
     expect(retryProblems(workflow).join('\n')).toContain(expected)
   })
 
-  it('leaves exactly one macOS job on pull request runs', () => {
+  it('leaves no macOS job on pull request runs in the fork', () => {
     const onPullRequests = jobIds(ciWorkflow).filter(id => {
       const job = jobText(ciWorkflow, id)
       return /runs-on: macos/.test(job) && jobLevel(job, 'if') === undefined
     })
-    expect(onPullRequests).toEqual(['macos-platform'])
+    expect(onPullRequests).toEqual([])
   })
 })
 
@@ -554,7 +562,7 @@ describe('ci.yml macOS platform job', () => {
     [
       'a condition on the job',
       mutate(ciWorkflow, '  macos-platform:\n', `  macos-platform:\n    ${POST_MERGE_ONLY}\n`),
-      'must run on every event',
+      'must run only in the upstream repository',
     ],
     [
       'retries on the step',
@@ -659,12 +667,12 @@ describe('ci.yml main-status job', () => {
     expect(statusProblems(workflow).join('\n')).toContain(expected)
   })
 
-  it('reports a new job that main-status does not wait for', () => {
-    const workflow = `${ciWorkflow.trimEnd()}\n\n  extra-job:\n    runs-on: ubuntu-latest\n    steps: []\n`
+  it('reports a new Linux job that main-status does not wait for', () => {
+    const workflow = `${ciWorkflow.trimEnd()}\n\n  extra-ubuntu:\n    runs-on: ubuntu-latest\n    steps: []\n`
     expect(statusProblems(workflow).join('\n')).toContain('main-status must be the last job')
     const inserted = ciWorkflow.replace(
       '\n  main-status:\n',
-      '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps: []\n\n  main-status:\n',
+      '\n  extra-ubuntu:\n    runs-on: ubuntu-latest\n    steps: []\n\n  main-status:\n',
     )
     expect(statusProblems(inserted).join('\n')).toContain('needs must be')
   })

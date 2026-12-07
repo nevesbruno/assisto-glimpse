@@ -20,17 +20,24 @@ const matrixMatchesOwner = (text: string, os: Platform) =>
   JSON.stringify(matrixOf(text)) === JSON.stringify(rangeTo(E2E_SHARD_COUNTS[os]))
 const runLineOf = (text: string) => text.match(/^.*plan-e2e-shards\.mjs .*--run.*$/m)?.[0] ?? ''
 const carriesNoShardCount = (text: string) => !/--shards\b/.test(runLineOf(text))
-// The summary's `--expect` is an `${{ event == 'x' && 'a' || 'b' }}` expression of fixed strings.
-const expectFor = (text: string, event: string) => {
+// The summary's `--expect` is a repository guard around an event expression: upstream keeps both
+// platforms, the fork expects Ubuntu only.
+const expectFor = (text: string, event: string, repository = 'DeadWaveWave/opencove') => {
   const match = text.match(
-    /--expect \$\{\{ github\.event_name == '(\w+)' && '([\w,]+)' \|\| '([\w,]+)' \}\}/,
+    /--expect \$\{\{ github\.repository == '([^']+)' && \(github\.event_name == '(\w+)' && '([\w,]+)' \|\| '([\w,]+)'\) \|\| '([\w,]+)' \}\}/,
   )
-  return match ? (event === match[1] ? match[2] : match[3]) : undefined
+  if (!match) {
+    return undefined
+  }
+  return repository === match[1] ? (event === match[2] ? match[3] : match[4]) : match[5]
 }
 const expectationIsRight = (text: string) =>
   expectFor(text, 'pull_request') === 'ubuntu' &&
   ['push', 'workflow_dispatch', 'schedule'].every(
     event => expectFor(text, event) === 'ubuntu,macos',
+  ) &&
+  ['pull_request', 'push', 'workflow_dispatch', 'schedule'].every(
+    event => expectFor(text, event, 'bruno/glimpse') === 'ubuntu',
   )
 
 describe('CI E2E budget wiring', () => {
@@ -104,34 +111,39 @@ describe('CI E2E budget wiring', () => {
     expect(summary).toContain('node scripts/report-e2e-durations.mjs artifacts/e2e-durations')
   })
 
-  it('tells the summary that a pull request run has Ubuntu only and every other run both', () => {
+  it('tells the summary that upstream runs both platforms and the fork runs Ubuntu only', () => {
     const summary = job('e2e-duration-summary')
     expect(summary).toMatch(/report-e2e-durations\.mjs artifacts\/e2e-durations --expect /)
     expect(expectFor(summary, 'pull_request')).toBe('ubuntu')
     expect(expectFor(summary, 'push')).toBe('ubuntu,macos')
     expect(expectFor(summary, 'workflow_dispatch')).toBe('ubuntu,macos')
+    expect(expectFor(summary, 'pull_request', 'bruno/glimpse')).toBe('ubuntu')
+    expect(expectFor(summary, 'push', 'bruno/glimpse')).toBe('ubuntu')
     expect(expectationIsRight(summary)).toBe(true)
     // The expectation follows the macOS job's own condition.
-    expect(job('ci-macos')).toContain("if: github.event_name != 'pull_request'")
+    expect(job('ci-macos')).toContain(
+      "github.repository == 'DeadWaveWave/opencove' && github.event_name != 'pull_request'",
+    )
   })
 
   it('fails when the summary expectation is missing, swapped or widened', () => {
     const summary = job('e2e-duration-summary')
-    const expression = "${{ github.event_name == 'pull_request' && 'ubuntu' || 'ubuntu,macos' }}"
+    const expression =
+      "${{ github.repository == 'DeadWaveWave/opencove' && (github.event_name == 'pull_request' && 'ubuntu' || 'ubuntu,macos') || 'ubuntu' }}"
     expect(summary).toContain(expression)
     for (const mutated of [
       summary.replace(` --expect ${expression}`, ''),
       summary.replace(
         expression,
-        "${{ github.event_name == 'pull_request' && 'ubuntu,macos' || 'ubuntu' }}",
+        "${{ github.repository == 'DeadWaveWave/opencove' && (github.event_name == 'pull_request' && 'ubuntu,macos' || 'ubuntu') || 'ubuntu' }}",
       ),
       summary.replace(
         expression,
-        "${{ github.event_name == 'pull_request' && 'ubuntu' || 'ubuntu' }}",
+        "${{ github.repository == 'DeadWaveWave/opencove' && (github.event_name == 'pull_request' && 'ubuntu' || 'ubuntu') || 'ubuntu' }}",
       ),
       summary.replace(
         expression,
-        "${{ github.event_name == 'push' && 'ubuntu' || 'ubuntu,macos' }}",
+        "${{ github.repository == 'DeadWaveWave/opencove' && (github.event_name == 'push' && 'ubuntu' || 'ubuntu,macos') || 'ubuntu' }}",
       ),
       summary.replace(expression, 'ubuntu,macos'),
     ]) {

@@ -24,6 +24,7 @@ Esta pasta reúne os estudos, medições, análises e o plano de evolução do f
 | Organograma navegável do estado atual | `organograma/index.html` |
 | Panorama visual em uma página | `panorama/index.html` |
 | Ideias futuras e o que ficou parkeado | `17-ideias-futuras.md` |
+| Por que o CI do fork roda só em Linux | `18-divergencias-do-fork.md` |
 | Mesa de coordenação (ideia futura) | `16-mesa-de-coordenacao.md` |
 | Protótipo da Mesa (ideia futura) | `coordenacao/index.html` |
 | Spike da interface (ideia futura) | `spike-controle/relatorio.md` |

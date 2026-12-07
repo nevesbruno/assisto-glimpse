@@ -265,6 +265,7 @@ jobs:
   # the core E2E group. The full macOS E2E runs after the merge (ci-macos).
   macos-platform:
     name: macOS platform (Worker CLI contracts, macOS-only and core E2E)
+    if: github.repository == 'DeadWaveWave/opencove'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -310,7 +311,7 @@ jobs:
 
   ci-macos:
     # The full macOS E2E runs after the merge and on request, not on pull requests.
-    if: github.event_name != 'pull_request'
+    if: github.repository == 'DeadWaveWave/opencove' && github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -408,10 +409,11 @@ jobs:
 
       - name: Summarize E2E durations
         if: always()
-        run: node scripts/report-e2e-durations.mjs artifacts/e2e-durations --expect ${{ github.event_name == 'pull_request' && 'ubuntu' || 'ubuntu,macos' }}
+        run: node scripts/report-e2e-durations.mjs artifacts/e2e-durations --expect ${{ github.repository == 'DeadWaveWave/opencove' && (github.event_name == 'pull_request' && 'ubuntu' || 'ubuntu,macos') || 'ubuntu' }}
 
   platform-e2e-windows:
     # pnpm 9's node-gyp requires VS 2022 for the node-pty source build.
+    if: github.repository == 'DeadWaveWave/opencove'
     runs-on: windows-2022
 
     steps:
@@ -500,15 +502,7 @@ jobs:
   # Reports the state of a push run to the ci-red issue. It waits for every job, whatever their
   # result, so that a red run is reported and a green one closes the issue.
   main-status:
-    needs:
-      [
-        ci-ubuntu,
-        e2e-ubuntu,
-        web-canvas-continuity-ubuntu,
-        macos-platform,
-        ci-macos,
-        platform-e2e-windows,
-      ]
+    needs: [ci-ubuntu, e2e-ubuntu, web-canvas-continuity-ubuntu, e2e-duration-summary]
     if: github.event_name == 'push' && always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
