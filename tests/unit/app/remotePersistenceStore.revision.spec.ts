@@ -57,6 +57,34 @@ it.each(['persistence.invalid_state'] as const)(
   },
 )
 
+it('keeps the orchestration links mirror out of revision ancestry', async () => {
+  const base = createMergeState(0, 'initial')
+  const mirrored = { ...base, orchestrationLinks: { linksRevision: 3, links: [] } }
+  const values = [
+    { ok: true, value: { revision: 2, state: base } },
+    { ok: true, value: { revision: 3, corrected: false } },
+    { ok: true, value: { revision: 3, state: mirrored } },
+  ]
+  const fetchMock = vi.fn(async () => ({
+    status: 200,
+    text: async () => JSON.stringify({ __opencoveControlEnvelope: true, ...values.shift() }),
+  }))
+  vi.stubGlobal('fetch', withWorkerCompatibility(fetchMock as typeof fetch))
+  try {
+    const store = createRemotePersistenceStore(async () => ({
+      hostname: '127.0.0.1',
+      port: 4310,
+      token: 'test',
+    }))
+    await store.readAppState()
+    await store.writeAppState(base, { baseRevision: 2 })
+    // The Worker republishes the links mirror at the same app-state revision.
+    await expect(store.readAppState()).resolves.toEqual(mirrored)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 // e2e: recovery.empty-workspace-overwrite expects the Worker's own rejection, not a wrapped IO error.
 it('returns a non-conflict Worker rejection unchanged', async () => {
   const durable = createMergeState(0, 'durable')

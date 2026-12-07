@@ -3,6 +3,7 @@ import {
   writeRevisionedSnapshot,
 } from '@shared/sync/revisionedSnapshotCache'
 import { toAppErrorDescriptor } from '@shared/errors/appError'
+import { withoutOrchestrationLinks } from '@shared/sync/mergePersistedAppStates'
 import { invokeBrowserControlSurface } from './browserControlSurface'
 import {
   mergePersistedAppStates,
@@ -72,7 +73,10 @@ export function createBrowserPersistenceApi(): PersistenceApi {
         },
         isStateSnapshot,
       )
-      cache.set(value.revision, normalizePersistedAppStateForMerge(value.state))
+      cache.set(
+        value.revision,
+        withoutOrchestrationLinks(normalizePersistedAppStateForMerge(value.state)),
+      )
       return { state: value.state, recovery: null, revision: value.revision }
     },
     writeAppState: async payload => {
@@ -81,7 +85,7 @@ export function createBrowserPersistenceApi(): PersistenceApi {
           cache,
           preflight: false,
           baseRevision: payload.baseRevision,
-          state: payload.state,
+          state: withoutOrchestrationLinks(payload.state),
           read: async () => {
             const value = await invokeBrowserControlSurface<{ revision: number; state: unknown }>(
               {
@@ -91,7 +95,7 @@ export function createBrowserPersistenceApi(): PersistenceApi {
               },
               isStateSnapshot,
             )
-            const state = normalizePersistedAppStateForMerge(value.state)
+            const state = withoutOrchestrationLinks(normalizePersistedAppStateForMerge(value.state))
             if (value.state !== null && !state) {
               throw new Error('Malformed sync state.')
             }
@@ -111,8 +115,10 @@ export function createBrowserPersistenceApi(): PersistenceApi {
             })
             return written
           },
-          normalize: normalizeCanonicalPersistedAppStateForMerge,
-          merge: mergePersistedAppStates,
+          normalize: value =>
+            withoutOrchestrationLinks(normalizeCanonicalPersistedAppStateForMerge(value)),
+          merge: (latest, local, ancestor) =>
+            withoutOrchestrationLinks(mergePersistedAppStates(latest, local, ancestor)),
           isConflict: error => {
             const descriptor = toAppErrorDescriptor(error, 'persistence.invalid_state')
             return (

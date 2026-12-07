@@ -12,6 +12,21 @@ export { isPersistedAppState } from './persistedAppStateValidation'
 
 type PersistedAppState<TSettings extends object> = NormalizedPersistedAppStateContract<TSettings>
 
+/**
+ * The orchestration links mirror is derived from the Worker's `agent_links` table and written
+ * outside the app-state revision stream, so it must not count as revisioned content.
+ */
+export function withoutOrchestrationLinks<T>(state: T): T {
+  if (!state || typeof state !== 'object' || Array.isArray(state)) {
+    return state
+  }
+  if (!('orchestrationLinks' in (state as Record<string, unknown>))) {
+    return state
+  }
+  const { orchestrationLinks: _mirror, ...revisioned } = state as Record<string, unknown>
+  return revisioned as T
+}
+
 // Preserve the former comparators' null/absent and trimmed task-link semantics.
 function canonicalNode(node: PersistedTerminalNode): PersistedTerminalNode {
   return {

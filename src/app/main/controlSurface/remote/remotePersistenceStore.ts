@@ -18,7 +18,10 @@ import type {
   WriteWorkspaceStateRawInput,
 } from '../../../../shared/contracts/dto'
 import { createAppError, createAppErrorDescriptor } from '../../../../shared/errors/appError'
-import { mergePersistedAppStates } from '../../../../shared/sync/mergePersistedAppStates'
+import {
+  mergePersistedAppStates,
+  withoutOrchestrationLinks,
+} from '../../../../shared/sync/mergePersistedAppStates'
 import { canonicalizePersistedAppState as normalizePersistedAppStateForMerge } from '../../../../shared/sync/canonicalizePersistedAppState'
 import type { NormalizedPersistedAppStateContract } from '../../../../shared/contracts/normalizedPersistedAppState'
 import {
@@ -274,7 +277,7 @@ export function createRemotePersistenceStore(
       const result = requireRemoteAppStateSnapshot(
         await invokeRequiredValue<unknown>(endpointResolver, 'query', 'sync.state', null),
       )
-      cache.set(result.revision, result.state)
+      cache.set(result.revision, withoutOrchestrationLinks(result.state))
       return { state: result.rawState, revision: result.revision }
     },
     readAppState: async () => {
@@ -282,7 +285,7 @@ export function createRemotePersistenceStore(
         await invokeRequiredValue<unknown>(endpointResolver, 'query', 'sync.state', null),
       )
 
-      cache.set(result.revision, result.state)
+      cache.set(result.revision, withoutOrchestrationLinks(result.state))
       return result.rawState
     },
     readAppStateRevision: async () => {
@@ -291,7 +294,7 @@ export function createRemotePersistenceStore(
           await invokeRequiredValue<unknown>(endpointResolver, 'query', 'sync.state', null),
         )
 
-        cache.set(result.revision, result.state)
+        cache.set(result.revision, withoutOrchestrationLinks(result.state))
         return result.revision
       } catch {
         return 0
@@ -310,10 +313,16 @@ export function createRemotePersistenceStore(
         }
         stage = 'transport'
 
-        const readLatestSnapshot = async (): Promise<RemoteAppStateSnapshot> =>
-          requireRemoteAppStateSnapshot(
+        const readLatestSnapshot = async (): Promise<RemoteAppStateSnapshot> => {
+          const snapshot = requireRemoteAppStateSnapshot(
             await invokeRequiredValueAtEndpoint<unknown>(endpoint, 'query', 'sync.state', null),
           )
+          return {
+            revision: snapshot.revision,
+            state: withoutOrchestrationLinks(snapshot.state),
+            rawState: snapshot.rawState,
+          }
+        }
 
         const attemptWrite = async (
           nextState: unknown,
@@ -352,11 +361,12 @@ export function createRemotePersistenceStore(
         const result = await writeRevisionedSnapshot({
           cache,
           baseRevision: options?.baseRevision,
-          state,
+          state: withoutOrchestrationLinks(state),
           read: readLatestSnapshot,
           write: attemptWrite,
-          normalize: normalizeLocalPersistedAppState,
-          merge: mergePersistedAppStates,
+          normalize: value => withoutOrchestrationLinks(normalizeLocalPersistedAppState(value)),
+          merge: (latest, local, ancestor) =>
+            withoutOrchestrationLinks(mergePersistedAppStates(latest, local, ancestor)),
           isConflict: isRevisionConflictError,
         })
         return {
