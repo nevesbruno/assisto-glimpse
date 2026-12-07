@@ -227,8 +227,7 @@ export class AgentTurnHistory {
   ): void {
     if (ended && !this.revoked) {
       const correlated =
-        (observation?.boundary?.kind === 'end' &&
-          observation.source === 'executor_service') ||
+        (observation?.boundary?.kind === 'end' && observation.source === 'executor_service') ||
         (observation?.source === 'codex_hook' &&
           observation.hookEventName === 'Stop' &&
           observation.boundary?.kind === 'end' &&

@@ -79,37 +79,34 @@ describe('I-02 Worker restart in the middle of a dispatch (fake runtime)', () =>
    * failure surfaces, so the boot retry adopts it instead of leaving the dispatch `uncertain`
    * without a notice (documented in ORCHESTRATION_RISKS_AND_TESTS.md, I-02).
    */
-  it(
-    'after the write and before the answer: the turn is found by dispatchId and follows as sent, with one turn/start in the service',
-    async () => {
-      const first = await workerDyingAt(runtime => {
-        const startTurn = runtime.startTurn
-        runtime.startTurn = input => {
-          void startTurn(input)
-          return NEVER
-        }
-      })
-      expect(first.runtimes[0].startedTurns).toHaveLength(1)
+  it('after the write and before the answer: the turn is found by dispatchId and follows as sent, with one turn/start in the service', async () => {
+    const first = await workerDyingAt(runtime => {
+      const startTurn = runtime.startTurn
+      runtime.startTurn = input => {
+        void startTurn(input)
+        return NEVER
+      }
+    })
+    expect(first.runtimes[0].startedTurns).toHaveLength(1)
 
-      const second = rig.startWorker({
-        onRuntime: runtime =>
-          runtime.findResults.set(ID, {
-            kind: 'found',
-            turn: { turnRef: 'turn-1', status: 'running', finalMessage: null, usage: null },
-          }),
-      })
-      await second.composed.boot()
-      await settle()
+    const second = rig.startWorker({
+      onRuntime: runtime =>
+        runtime.findResults.set(ID, {
+          kind: 'found',
+          turn: { turnRef: 'turn-1', status: 'running', finalMessage: null, usage: null },
+        }),
+    })
+    await second.composed.boot()
+    await settle()
 
-      expect(second.log).toHaveBeenCalledWith('orchestration boot step failed', {
-        error: expect.stringContaining('No live session for executor node'),
-      })
-      expect(rig.dispatchRow(ID)).toMatchObject({ state: 'sent' })
-      expect(rig.linkRow()?.roundsUsed).toBe(1)
-      expect(second.runtimes[0].startedTurns).toHaveLength(0)
-      expect(turnsSentTo(first, second)).toBe(1)
-    },
-  )
+    expect(second.log).toHaveBeenCalledWith('orchestration boot step failed', {
+      error: expect.stringContaining('No live session for executor node'),
+    })
+    expect(rig.dispatchRow(ID)).toMatchObject({ state: 'sent' })
+    expect(rig.linkRow()?.roundsUsed).toBe(1)
+    expect(second.runtimes[0].startedTurns).toHaveLength(0)
+    expect(turnsSentTo(first, second)).toBe(1)
+  })
 
   it('after the write and before the answer: a turn already finished closes as completed with one notice', async () => {
     await workerDyingAt(runtime => {

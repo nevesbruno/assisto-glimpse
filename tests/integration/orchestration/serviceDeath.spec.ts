@@ -174,22 +174,19 @@ describe('I-03 service death (real runtime and supervisor over a fake process)',
     expect(rig.linkRow()?.roundsUsed).toBe(0)
   })
 
-  it(
-    'a death during a sent turn leaves the dispatch uncertain until the reconciliation (risk table, I-03)',
-    async () => {
-      const { env, worker } = await startLinkedCodexWorker(rig)
-      await worker.composed.service.dispatch(AS_ORCHESTRATOR, {
-        dispatchId: ID,
-        to: EXECUTOR_NODE,
-        text: 'go',
-      })
-      await settle()
-      expect(rig.dispatchRow(ID)).toMatchObject({ state: 'sent' })
+  it('a death during a sent turn leaves the dispatch uncertain until the reconciliation (risk table, I-03)', async () => {
+    const { env, worker } = await startLinkedCodexWorker(rig)
+    await worker.composed.service.dispatch(AS_ORCHESTRATOR, {
+      dispatchId: ID,
+      to: EXECUTOR_NODE,
+      text: 'go',
+    })
+    await settle()
+    expect(rig.dispatchRow(ID)).toMatchObject({ state: 'sent' })
 
-      await killService(env)
-      expect(rig.dispatchRow(ID)).toMatchObject({ state: 'uncertain' })
-    },
-  )
+    await killService(env)
+    expect(rig.dispatchRow(ID)).toMatchObject({ state: 'uncertain' })
+  })
 
   it('after executor.recovered the TUI is relaunched on the same node with the new service (wave 6 R1)', async () => {
     const { env, worker } = await startLinkedCodexWorker(rig)

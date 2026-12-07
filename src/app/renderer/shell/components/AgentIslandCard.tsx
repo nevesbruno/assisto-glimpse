@@ -195,9 +195,7 @@ export function AgentIslandCard({
                 : t(
                     live?.state === 'working'
                       ? 'agentActivity.working'
-                      : agentAttentionLabelKey(
-                          live ?? { needsYouSinceMs: notification.createdAt },
-                        ),
+                      : agentAttentionLabelKey(live ?? { needsYouSinceMs: notification.createdAt }),
                   )}
             </span>
             {notification.alert?.summary ? (
