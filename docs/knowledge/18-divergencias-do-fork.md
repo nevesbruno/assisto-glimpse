@@ -1,5 +1,9 @@
 # Divergências do fork
 
+## Fundo do canvas desligado
+
+O fundo animado do canvas nasce desligado (`off`, sem twinkle) para poupar CPU em testes e no uso; o efeito continua disponível em Configurações > Aparência.
+
 ## Apenas Linux
 
 O Glimpse é Linux-only. Não há suporte, build nem debug de macOS e Windows no fork: o uso diário é em Linux e tempo de CI e de debug em plataforma sem usuário não se paga.

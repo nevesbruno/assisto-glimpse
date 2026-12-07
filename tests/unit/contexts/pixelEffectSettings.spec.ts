@@ -101,14 +101,21 @@ describe('independent persisted Pixel effect settings', () => {
     { uiTheme: 'ember-light' },
     { uiTheme: 'system' },
   ])('keeps effects opt-in for legacy non-Pixel settings: %j', raw => {
-    expect(effects(normalizeAgentSettings(raw))).toEqual(disabled)
+    expect(effects(normalizeAgentSettings(raw))).toEqual({
+      ...disabled,
+      canvasBackgroundTwinkleEnabled: false,
+    })
   })
 
   it.each([undefined, null, {}, { uiTheme: 'invalid' }])(
-    'starts unconfigured users in Cove with all effects: %j',
+    'starts unconfigured users in Cove with the canvas background off: %j',
     raw => {
       expect(normalizeAgentSettings(raw).uiTheme).toBe('dark')
-      expect(effects(normalizeAgentSettings(raw))).toEqual(enabled)
+      expect(effects(normalizeAgentSettings(raw))).toEqual({
+        ...enabled,
+        canvasBackgroundStyle: 'off',
+        canvasBackgroundTwinkleEnabled: false,
+      })
       expect(effects(normalizeAgentSettings(raw))).toEqual(effects(DEFAULT_AGENT_SETTINGS))
     },
   )
@@ -159,7 +166,11 @@ describe('independent persisted Pixel effect settings', () => {
             nodeClosePixelEffectEnabled: false,
           }),
         ),
-      ).toEqual({ ...disabled, canvasBackgroundStyle: 'pixel' })
+      ).toEqual({
+        ...disabled,
+        canvasBackgroundStyle: 'pixel',
+        canvasBackgroundTwinkleEnabled: false,
+      })
     },
   )
 
