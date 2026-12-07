@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 import {
   appServerPidsUnder,
   buildCostReport,
+  codexBinaryAvailable,
   createCostFixture,
   launchCostApp,
   startCostOrchestratorApi,
@@ -195,6 +196,10 @@ async function runScenario(mode: CostMode, testInfo: TestInfo): Promise<void> {
 test.describe('E-04 fake rehearsal', () => {
   test.skip(realModelEnabled(), 'The real-model invocation runs only the paid case')
   test.skip(process.platform === 'win32', 'Codex lifecycle hooks are not used on Windows')
+  test.skip(
+    !codexBinaryAvailable(),
+    'codex CLI is not installed; the rehearsal still execs the real Codex binary',
+  )
 
   test('three dispatches and the token parser against the fake Responses API', async ({
     browserName: _browserName,

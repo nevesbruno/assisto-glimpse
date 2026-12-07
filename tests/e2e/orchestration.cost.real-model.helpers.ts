@@ -20,6 +20,16 @@ export const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}
 export const personalCodexHome = (): string =>
   process.env['CODEX_HOME'] ?? path.join(homedir(), '.codex')
 
+/** Both modes exec the real Codex binary through the shim, so its absence is a precondition, not a failure. */
+export function codexBinaryAvailable(): boolean {
+  try {
+    execFileSync('which', ['codex'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
 interface Usage {
   input: number
   cached: number
