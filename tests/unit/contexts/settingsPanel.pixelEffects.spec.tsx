@@ -76,7 +76,7 @@ describe('independent Pixel effect controls in Appearance', () => {
       expect(backgroundStyle(legacyPixel ? 'Pixel' : 'Off')).toBeChecked()
       // Twinkle belongs to the pixel wall.
       const twinkle = screen.getByRole('switch', { name: 'Background Twinkle' })
-      expect(twinkle).toBeChecked()
+      expect(twinkle).toHaveProperty('checked', legacyPixel)
       expect(twinkle).toHaveProperty('disabled', !legacyPixel)
     },
   )

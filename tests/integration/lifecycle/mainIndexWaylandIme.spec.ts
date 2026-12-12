@@ -37,10 +37,20 @@ describe('main process Wayland IME flags', () => {
 
     const previousNodeEnv = process.env['NODE_ENV']
     const previousSessionType = process.env['XDG_SESSION_TYPE']
+    const previousOzoneHint = process.env['ELECTRON_OZONE_PLATFORM_HINT']
+    const previousNixosOzoneWl = process.env['NIXOS_OZONE_WL']
+    const previousWaylandDisplay = process.env['WAYLAND_DISPLAY']
+    const previousArgv = process.argv
     const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')
 
     process.env['NODE_ENV'] = 'production'
     process.env['XDG_SESSION_TYPE'] = 'wayland'
+    delete process.env['ELECTRON_OZONE_PLATFORM_HINT']
+    delete process.env['NIXOS_OZONE_WL']
+    delete process.env['WAYLAND_DISPLAY']
+    process.argv = process.argv.filter(
+      arg => arg !== '--ozone-platform' && !arg.startsWith('--ozone-platform='),
+    )
     Object.defineProperty(process, 'platform', {
       value: 'linux',
     })
@@ -67,6 +77,7 @@ describe('main process Wayland IME flags', () => {
 
         public on(): void {}
         public show(): void {}
+        public setContentSize(): void {}
         public showInactive(): void {}
         public loadURL(): void {}
         public loadFile(): void {}
@@ -110,12 +121,6 @@ describe('main process Wayland IME flags', () => {
         }),
       }))
 
-      vi.doMock('../../../src/app/main/controlSurface/registerControlSurfaceServer', () => ({
-        registerControlSurfaceServer: () => ({
-          dispose: vi.fn(),
-        }),
-      }))
-
       vi.doMock('../../../src/app/main/worker/localWorkerManager', () => ({
         hasOwnedLocalWorkerProcess: () => false,
         startLocalWorker: vi.fn(async () => ({ status: 'stopped', connection: null })),
@@ -138,6 +143,26 @@ describe('main process Wayland IME flags', () => {
       } else {
         process.env['XDG_SESSION_TYPE'] = previousSessionType
       }
+
+      if (previousOzoneHint === undefined) {
+        delete process.env['ELECTRON_OZONE_PLATFORM_HINT']
+      } else {
+        process.env['ELECTRON_OZONE_PLATFORM_HINT'] = previousOzoneHint
+      }
+
+      if (previousNixosOzoneWl === undefined) {
+        delete process.env['NIXOS_OZONE_WL']
+      } else {
+        process.env['NIXOS_OZONE_WL'] = previousNixosOzoneWl
+      }
+
+      if (previousWaylandDisplay === undefined) {
+        delete process.env['WAYLAND_DISPLAY']
+      } else {
+        process.env['WAYLAND_DISPLAY'] = previousWaylandDisplay
+      }
+
+      process.argv = previousArgv
 
       if (platformDescriptor) {
         Object.defineProperty(process, 'platform', platformDescriptor)

@@ -53,27 +53,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: macOS arm64
-            runner: macos-15
-            build_command: pnpm build:mac:arm64
-            artifact_name: macos-arm64
-            upload_updater_metadata: false
-          - label: macOS Intel
-            runner: macos-15-intel
-            build_command: pnpm build:mac:x64
-            artifact_name: macos-x64
-            upload_updater_metadata: false
-          - label: Windows
-            runner: windows-2022
-            build_command: pnpm build:win
-            artifact_name: windows
-            upload_updater_metadata: true
-          - label: Linux
-            runner: ubuntu-latest
-            build_command: pnpm build:linux
-            artifact_name: linux
-            upload_updater_metadata: true
+        # A job-level if cannot read the matrix context. The matrix is conditional instead: the fork
+        # creates only the Linux job, while the upstream repository keeps all four.
+        include: >-
+          ${{ github.repository == 'DeadWaveWave/opencove' && fromJSON('[
+          {"label":"macOS arm64","runner":"macos-15","build_command":"pnpm build:mac:arm64","artifact_name":"macos-arm64","upload_updater_metadata":false},
+          {"label":"macOS Intel","runner":"macos-15-intel","build_command":"pnpm build:mac:x64","artifact_name":"macos-x64","upload_updater_metadata":false},
+          {"label":"Windows","runner":"windows-2022","build_command":"pnpm build:win","artifact_name":"windows","upload_updater_metadata":true},
+          {"label":"Linux","runner":"ubuntu-latest","build_command":"pnpm build:linux","artifact_name":"linux","upload_updater_metadata":true}
+          ]') || fromJSON('[
+          {"label":"Linux","runner":"ubuntu-latest","build_command":"pnpm build:linux","artifact_name":"linux","upload_updater_metadata":true}
+          ]') }}
 
     steps:
       - name: Checkout
@@ -88,7 +78,7 @@ jobs:
           version: 9.6.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -108,11 +98,13 @@ jobs:
         run: node scripts/apply-ci-release-version.mjs "${{ env.OPENCOVE_RELEASE_TAG }}"
 
       - name: Build release artifacts
+        if: github.repository == 'DeadWaveWave/opencove' || matrix.artifact_name == 'linux'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: ${{ matrix.build_command }}
 
       - name: Build standalone server bundle
+        if: github.repository == 'DeadWaveWave/opencove' || matrix.artifact_name == 'linux'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           # Linux natives must be compiled against an old glibc, otherwise they only load on
@@ -123,7 +115,7 @@ jobs:
         run: pnpm build:standalone:asset
 
       - name: Smoke standalone server install (macOS)
-        if: startsWith(matrix.artifact_name, 'macos-')
+        if: github.repository == 'DeadWaveWave/opencove' && startsWith(matrix.artifact_name, 'macos-')
         shell: bash
         run: |
           set -euo pipefail
@@ -153,7 +145,7 @@ jobs:
             sh scripts/smoke-standalone-node-runtime.sh "/workspace/$asset"
 
       - name: Smoke standalone server install (Windows)
-        if: matrix.artifact_name == 'windows'
+        if: github.repository == 'DeadWaveWave/opencove' && matrix.artifact_name == 'windows'
         shell: pwsh
         run: |
           $asset = Get-ChildItem -Path dist -Filter 'opencove-server-*.zip' | Select-Object -First 1
@@ -172,6 +164,7 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/release-assets/opencove-install.ps1 -Uninstall
 
       - name: Upload release artifacts
+        if: github.repository == 'DeadWaveWave/opencove' || matrix.artifact_name == 'linux'
         uses: actions/upload-artifact@v7
         with:
           name: release-assets-${{ matrix.artifact_name }}
@@ -188,7 +181,7 @@ jobs:
           retention-days: 7
 
       - name: Upload updater metadata
-        if: ${{ matrix.upload_updater_metadata }}
+        if: ${{ matrix.upload_updater_metadata && (github.repository == 'DeadWaveWave/opencove' || matrix.artifact_name == 'linux') }}
         uses: actions/upload-artifact@v7
         with:
           name: release-assets-${{ matrix.artifact_name }}-updater-metadata
@@ -198,6 +191,7 @@ jobs:
           retention-days: 7
 
       - name: Upload standalone server bundle
+        if: github.repository == 'DeadWaveWave/opencove' || matrix.artifact_name == 'linux'
         uses: actions/upload-artifact@v7
         with:
           name: release-assets-${{ matrix.artifact_name }}-standalone
@@ -236,7 +230,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -297,15 +291,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: macOS arm64
-            runner: macos-15
-          - label: macOS Intel
-            runner: macos-15-intel
-          - label: Windows
-            runner: windows-2022
-          - label: Linux
-            runner: ubuntu-latest
+        # Same platform split as the build matrix.
+        include: >-
+          ${{ github.repository == 'DeadWaveWave/opencove' && fromJSON('[
+          {"label":"macOS arm64","runner":"macos-15"},
+          {"label":"macOS Intel","runner":"macos-15-intel"},
+          {"label":"Windows","runner":"windows-2022"},
+          {"label":"Linux","runner":"ubuntu-latest"}
+          ]') || fromJSON('[
+          {"label":"Linux","runner":"ubuntu-latest"}
+          ]') }}
 
     steps:
       - name: Checkout exact release source
@@ -315,11 +310,12 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
       - name: Download, install, and start the tag-pinned Worker
+        if: github.repository == 'DeadWaveWave/opencove' || matrix.label == 'Linux'
         run: node scripts/smoke-published-standalone-runtime.mjs "${{ env.OPENCOVE_RELEASE_TAG }}"
 
   promote-stable:
@@ -349,7 +345,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 

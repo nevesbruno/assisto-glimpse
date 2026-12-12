@@ -185,6 +185,30 @@ describe('Worker agent authority consumers', () => {
     })
     f.runtime.dispose()
   })
+  it('lets live session-file turn evidence outrank the metadata SessionStart fence', () => {
+    const f = fixture()
+    f.runtime.metadata({
+      sessionId: 's',
+      resumeSessionId: 'codex-session-1',
+      agentProvider: 'codex',
+    })
+    expect(f.registry.get({ sessionId: 's' })?.source).toBe('codex_hook')
+    f.hub.registerSessionAgentState({
+      sessionId: 's',
+      source: 'session_file',
+      state: 'working',
+      hookEventName: 'task_started',
+    })
+    expect(f.registry.get({ sessionId: 's' })?.turn).not.toBeNull()
+    f.hub.registerSessionAgentState({
+      sessionId: 's',
+      source: 'session_file',
+      state: 'standby',
+      hookEventName: 'task_complete',
+    })
+    expect(f.registry.get({ sessionId: 's' })?.turnOutcome).toBe('completed')
+    f.runtime.dispose()
+  })
   it.each(['metadata', 'binding'] as const)(
     'invalidates local evidence as soon as remote %s arrives',
     source => {
