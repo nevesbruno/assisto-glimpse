@@ -95,6 +95,8 @@ test('a working agent sends sonar, and a finished run flashes its window and sen
         customModelByProvider: { 'claude-code': '' },
         customModelOptionsByProvider: { 'claude-code': [] },
         language: 'en',
+        canvasBackgroundStyle: 'pixel',
+        canvasBackgroundTwinkleEnabled: true,
       },
     })
     await installPtySessionCapture(window)

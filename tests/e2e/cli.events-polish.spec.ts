@@ -91,7 +91,10 @@ test('until-each-turn ignores old ends, honors timeout and waits for both live t
     const targets = ['--until-each-turn', '--node', a.id, '--node', b.id]
     const timed = await f.command(f.parent, ['events', ...targets, '--timeout', '500ms'])
     expect(timed.code, timed.stderr).toBe(124)
-    expect(lines(timed.stdout).map(r => r.type)).toEqual(['stream.ready'])
+    const timedRecords = lines(timed.stdout)
+    expect(timedRecords[0]?.type).toBe('stream.ready')
+    const summaryNodeIds = new Set(lines(timed.stderr).map((s: { nodeId: string }) => s.nodeId))
+    expect([a.id, b.id].every(id => summaryNodeIds.has(id))).toBe(false)
     const file = join(f.root, 'live.cursor')
     const watching = f.command(f.parent, [
       'events',

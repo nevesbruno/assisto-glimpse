@@ -128,8 +128,12 @@ export function cleanLegacyCodexHooksFile(parsed: unknown): LegacyCodexHooksClea
 }
 
 // Trust of a hooks.json that is deleted whole: every group of every event goes stale.
+// When the file declares no events, a wildcard marks every trust entry for that file stale.
 export function collectWholeFileStaleTrust(parsed: unknown): StaleCodexTrust {
   const events = isRecord(parsed) && isRecord(parsed.hooks) ? Object.keys(parsed.hooks) : []
+  if (events.length === 0) {
+    return new Map([['*', 0]])
+  }
   return toStaleTrust(new Map(events.map(eventName => [eventName, 0])))
 }
 
@@ -154,8 +158,15 @@ function isStaleCodexTrustTable(line: string, staleTrust: StaleCodexTrust): bool
     return false
   }
   const reference = LEGACY_CODEX_HOOK_REFERENCE_PATTERN.exec(key.replaceAll('\\', '/'))
-  const firstStaleGroup = reference?.[1] ? staleTrust.get(reference[1]) : undefined
-  return firstStaleGroup !== undefined && Number(reference?.[2]) >= firstStaleGroup
+  if (!reference?.[1]) {
+    return false
+  }
+  const wildcard = staleTrust.get('*')
+  if (wildcard !== undefined) {
+    return Number(reference[2]) >= wildcard
+  }
+  const firstStaleGroup = staleTrust.get(reference[1])
+  return firstStaleGroup !== undefined && Number(reference[2]) >= firstStaleGroup
 }
 
 function linesWithEndings(content: string): string[] {

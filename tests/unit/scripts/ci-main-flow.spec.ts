@@ -631,7 +631,7 @@ describe('ci.yml main-status job', () => {
       replaceInJob("github.event_name == 'push' && always()", 'always()'),
       'push runs, always',
     ],
-    ['a job missing from needs', replaceInJob('        ci-ubuntu,\n', ''), 'needs must be'],
+    ['a job missing from needs', replaceInJob('ci-ubuntu, ', ''), 'needs must be'],
     [
       'continue-on-error on the report step',
       replaceInJob(

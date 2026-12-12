@@ -55,9 +55,18 @@ const config: KnipConfig = {
   // An export that its own file also uses is never reported; what remains is an export that
   // only tests keep alive.
   ignoreExportsUsedInFile: true,
-  // OS executables spawned by name (Windows process and registry tooling, Linux notifications),
-  // not npm packages.
-  ignoreBinaries: ['taskkill.exe', 'reg.exe', 'where.exe', 'notify-send', 'subst'],
+  // OS executables spawned by name (Windows process/registry tooling, Linux notifications),
+  // not npm packages. Spikes also invoke external CLIs and the util-linux `script` wrapper.
+  ignoreBinaries: [
+    'taskkill.exe',
+    'reg.exe',
+    'where.exe',
+    'notify-send',
+    'subst',
+    'codex',
+    'opencode',
+    'script',
+  ],
 }
 
 export default config
